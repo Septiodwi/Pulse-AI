@@ -264,6 +264,10 @@ export function createApp({
 
   app.disable('x-powered-by')
   app.use(helmet())
+  app.use('/api', (_request, response, next) => {
+    response.set('Cache-Control', 'no-store')
+    next()
+  })
   app.use(cors({ origin: config.frontendUrl, credentials: true }))
   app.use(express.json({ limit: '14mb' }))
   app.use(cookieParser())
@@ -327,6 +331,9 @@ export function createApp({
   const canUseAccount = (user: UserRecord, id: string) =>
     user.role === 'ADMIN' || user.access?.accountIds.includes(id) === true
 
+  const contentAccountIds = (user: UserRecord) =>
+    user.role === 'ADMIN' ? undefined : user.access?.accountIds ?? []
+
   const visibleProduct = (user: UserRecord, product: ProductRecord): ProductRecord => ({
     ...product,
     linkedAccounts: product.linkedAccounts.filter(id => canUseAccount(user, id)),
@@ -337,7 +344,6 @@ export function createApp({
   }
 
   app.get('/api/health', async (_request, response) => {
-    response.set('Cache-Control', 'no-store')
     try {
       await checkDatabase?.()
     } catch {
@@ -652,7 +658,6 @@ export function createApp({
 
   app.get('/api/accounts', authRequired, moduleRequired('accounts', 'products'), async (request: AuthenticatedRequest, response) => {
     const user = request.authUser!
-    response.set('Cache-Control', 'no-store')
     if (user.role === 'USER' && !user.access?.accountIds.length) {
       response.json({ success: true, data: { accounts: [] } })
       return
@@ -764,8 +769,8 @@ export function createApp({
       if (!ids.length) throw new ApiError(409, 'Riwayat ini belum memiliki rekomendasi dengan produk yang cocok.')
       response.json({ success: true, data: { ids } })
     })
-    app.get('/api/content', authRequired, moduleRequired('content'), async (_request, response) => {
-      response.json({ success: true, data: { items: await contentGenerator.list() } })
+    app.get('/api/content', authRequired, moduleRequired('content'), async (request: AuthenticatedRequest, response) => {
+      response.json({ success: true, data: { items: await contentGenerator.list(contentAccountIds(request.authUser!)) } })
     })
     app.get('/api/content/calendar', authRequired, moduleRequired('content'), async (request: AuthenticatedRequest, response) => {
       const { from, to } = z.object({
@@ -775,10 +780,7 @@ export function createApp({
         const duration = Date.parse(to) - Date.parse(from)
         return duration > 0 && duration <= 42 * 86_400_000
       }, 'Rentang kalender harus maju dan maksimal 42 hari.').parse(request.query)
-      const user = request.authUser!
-      const accountIds = user.role === 'ADMIN' ? undefined : user.access?.accountIds ?? []
-      response.set('Cache-Control', 'no-store')
-      response.json({ success: true, data: { items: await contentGenerator.calendar(from, to, accountIds) } })
+      response.json({ success: true, data: { items: await contentGenerator.calendar(from, to, contentAccountIds(request.authUser!)) } })
     })
     app.post('/api/content/:id/slides/:index/regenerate', integrationTestLimiter, csrfRequired, authRequired, adminRequired, async (request, response) => {
       const { id, index } = z.object({ id: z.uuid(), index: z.coerce.number().int().min(0).max(4) }).parse(request.params)
@@ -789,15 +791,14 @@ export function createApp({
       const content = await contentGenerator.manual(contentInput.parse(request.body))
       response.status(201).json({ success: true, data: { content } })
     })
-    app.get('/api/content/:id/calendar-images', authRequired, moduleRequired('content'), async (request, response) => {
+    app.get('/api/content/:id/calendar-images', authRequired, moduleRequired('content'), async (request: AuthenticatedRequest, response) => {
       const id = z.uuid().parse(request.params.id)
-      response.set('Cache-Control', 'no-store')
-      response.json({ success: true, data: { images: await contentGenerator.calendarImages(id) } })
+      response.json({ success: true, data: { images: await contentGenerator.calendarImages(id, contentAccountIds(request.authUser!)) } })
     })
-    app.get('/api/content/:id/comments', authRequired, moduleRequired('content'), async (request, response) => {
+    app.get('/api/content/:id/comments', authRequired, moduleRequired('content'), async (request: AuthenticatedRequest, response) => {
       const id = z.uuid().parse(request.params.id)
       const { cursor, count } = z.object({ cursor: z.string().min(1).max(1000).optional(), count: z.literal('1').optional() }).parse(request.query)
-      response.json({ success: true, data: await contentGenerator.comments(id, cursor, count === '1') })
+      response.json({ success: true, data: await contentGenerator.comments(id, cursor, count === '1', contentAccountIds(request.authUser!)) })
     })
     app.patch('/api/content/:id/status', csrfRequired, authRequired, adminRequired, async (request, response) => {
       const id = z.string().uuid().parse(request.params.id)

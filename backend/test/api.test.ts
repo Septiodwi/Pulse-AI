@@ -105,7 +105,7 @@ describe('Pulse API', () => {
   it('logs in, returns the current user, and logs out', async () => {
     const { agent, csrfToken } = await login(app)
 
-    const me = await agent.get('/api/auth/me').expect(200)
+    const me = await agent.get('/api/auth/me').expect('Cache-Control', 'no-store').expect(200)
     expect(me.body.data.user.email).toBe(adminEmail)
     expect(me.body.data.user).not.toHaveProperty('passwordHash')
 

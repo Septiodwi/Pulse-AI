@@ -128,6 +128,10 @@ interface Content extends Input, Omit<z.infer<typeof copySchema>, 'carousel'> {
 }
 interface ContentRow extends RowDataPacket { status: Status; payload: Content | string; signal_key: string | null }
 
+function canReadPublication(publication: Publication, accountIds?: readonly string[]) {
+  return !accountIds || publication.accounts?.some(id => accountIds.includes(id)) === true
+}
+
 function decode(row: ContentRow) {
   const payload = typeof row.payload === 'string' ? JSON.parse(row.payload) as Content : row.payload
   return { ...payload, status: row.status, executionId: row.signal_key?.slice(0, 36) }
@@ -150,22 +154,28 @@ export class ContentGenerator {
 
   constructor(private readonly pool: Pool, private readonly store: AppStore, private readonly key: string) {}
 
-  async list() {
+  async list(accountIds?: readonly string[]) {
     const [rows] = await this.pool.query<ContentRow[]>(
       "SELECT status, payload, signal_key FROM generated_content WHERE status <> 'PREVIEW'",
     )
     // Sort after decoding so MySQL does not sort JSON payloads containing image data.
-    return rows.map(decode).sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    return rows.map(decode).flatMap(item => {
+      const publication = item.publication
+      if (!publication || !accountIds) return [item]
+      if (!canReadPublication(publication, accountIds)) return []
+      return [{ ...item, publication: { ...publication, accounts: publication.accounts.filter(id => accountIds.includes(id)) } }]
+    }).sort((a, b) => b.createdAt.localeCompare(a.createdAt))
   }
 
   async calendar(from: string, to: string, accountIds?: readonly string[]) {
     const [rows] = await this.pool.query<Array<RowDataPacket & {
-      id: string; title: string; productId: string; productName: string; at: string; caption: string | null
+      id: string; title: string; productId: string; productName: string; at: string; createdAt: string | null; caption: string | null
       publication: Publication | string
     }>>(`
       SELECT id, payload->>'$.title' AS title, payload->>'$.productId' AS productId,
         payload->>'$.productName' AS productName, payload->>'$.caption' AS caption,
-        payload->>'$.history[last].at' AS at, JSON_EXTRACT(payload, '$.publication') AS publication
+        payload->>'$.createdAt' AS createdAt, payload->>'$.history[last].at' AS at,
+        JSON_EXTRACT(payload, '$.publication') AS publication
       FROM generated_content WHERE status = 'APPROVED'
         AND JSON_TYPE(JSON_EXTRACT(payload, '$.publication.postId')) = 'STRING'
     `)
@@ -173,6 +183,7 @@ export class ContentGenerator {
     const end = Date.parse(to)
     const entries = rows.flatMap(({ publication, at, ...item }) => {
       const post = typeof publication === 'string' ? JSON.parse(publication) as Publication : publication
+      if (!canReadPublication(post, accountIds)) return []
       const time = Date.parse(post.scheduledAt ?? at)
       return time >= start && time < end ? [{ ...item, at: new Date(time).toISOString(), post }] : []
     }).sort((a, b) => a.at.localeCompare(b.at))
@@ -182,7 +193,7 @@ export class ContentGenerator {
     // ponytail: refresh visible posts in batches until Tebar provides a bulk status endpoint.
     for (let offset = 0; offset < entries.length; offset += 8) {
       items.push(...await Promise.all(entries.slice(offset, offset + 8).map(async ({ post, ...item }) => {
-        const profile = profiles.get(post.profile) ?? this.calendarProfile(post.profile, accountIds?.length !== 0)
+        const profile = profiles.get(post.profile) ?? this.calendarProfile(post.profile)
         profiles.set(post.profile, profile)
         const tebar = await profile.tebar
         const current = post.status === 'published' ? 'published' : tebar
@@ -198,10 +209,10 @@ export class ContentGenerator {
     return items
   }
 
-  private calendarProfile(profile: string, includeAccounts: boolean) {
+  private calendarProfile(profile: string) {
     const tebar = this.tebar(profile).catch(() => null)
     const accounts = tebar.then(async (connection) => {
-      const list = connection && includeAccounts ? await listTebarAccounts(connection).catch(() => []) : []
+      const list = connection ? await listTebarAccounts(connection).catch(() => []) : []
       return new Map(list.map((account) => [account.id, account.platform]))
     })
     return { tebar, accounts }
@@ -290,19 +301,23 @@ export class ContentGenerator {
     }
   }
 
-  async calendarImages(id: string) {
+  async calendarImages(id: string, accountIds?: readonly string[]) {
     const [rows] = await this.pool.execute<ContentRow[]>(
       "SELECT status, payload, signal_key FROM generated_content WHERE id = ? AND status = 'APPROVED'", [id],
     )
     const item = rows[0] && decode(rows[0])
-    if (!item || !item.publication?.postId) throw new ApiError(404, 'Jadwal publikasi tidak ditemukan.')
+    if (!item?.publication?.postId || !canReadPublication(item.publication, accountIds)) throw new ApiError(404, 'Jadwal publikasi tidak ditemukan.')
     return [item.image, ...(item.additionalImages ?? [])].filter(Boolean)
   }
 
-  async comments(id: string, cursor?: string, countOnly = false) {
+  async comments(id: string, cursor?: string, countOnly = false, accountIds?: readonly string[]) {
     const [rows] = await this.pool.execute<ContentRow[]>('SELECT status, payload, signal_key FROM generated_content WHERE id = ?', [id])
     const publication = rows[0] && decode(rows[0]).publication
-    if (!publication?.postId) throw new ApiError(404, 'Post Tebar belum tersedia.')
+    // Tebar returns comments for the whole post without an account ID per comment.
+    if (!publication?.postId || (accountIds && (!publication.accounts?.length
+      || !publication.accounts.every(id => accountIds.includes(id))))) {
+      throw new ApiError(404, 'Post Tebar belum tersedia.')
+    }
     const tebar = await this.tebar(publication.profile)
     const status = await this.readPostStatus(tebar, publication.postId)
     if (!['published', 'partial'].includes(status)) return { status, count: null, comments: [], nextCursor: null }

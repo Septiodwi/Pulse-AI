@@ -1,5 +1,14 @@
 import { expect, test } from '@playwright/test'
 
+test('sidebar extends to the bottom of the desktop viewport', async ({ page }) => {
+  await page.route('**/api/auth/me', route => route.fulfill({ json: { success: true, data: { user: { id: 'admin-id', name: 'Admin Pulse', email: 'admin@pulse.local', role: 'ADMIN', isActive: true } } } }))
+  await page.route('**/api/agent-news', route => route.fulfill({ json: { success: true, data: { agents: [], summary: { totalAgents: 0, activeAgents: 0, dataToday: 0, nextSchedule: null } } } }))
+  await page.setViewportSize({ width: 1710, height: 977 })
+  await page.goto('/agent-news')
+  const sidebar = page.getByRole('complementary').filter({ has: page.getByRole('navigation', { name: 'Navigasi utama' }) })
+  expect(await sidebar.evaluate(el => el.getBoundingClientRect().bottom)).toBeGreaterThanOrEqual(977)
+})
+
 test('admin creates an Instagram Agent News and can run Get Now', async ({ page }) => {
   await page.route('**/api/auth/me', (route) => route.fulfill({ json: { success: true, data: { user: { id: 'admin-id', name: 'Admin Pulse', email: 'admin@pulse.local', role: 'ADMIN', isActive: true } } } }))
   await page.route('**/api/auth/csrf', (route) => route.fulfill({ json: { success: true, data: { csrfToken: 'test-token' } } }))
@@ -17,7 +26,11 @@ test('admin creates an Instagram Agent News and can run Get Now', async ({ page 
     await route.fulfill({ json: { success: true, data: { agents, summary: { totalAgents: agents.length, activeAgents: agents.length, dataToday: 0, nextSchedule: null } } } })
   })
   await page.route('**/api/agent-news/executions**', (route) => route.fulfill({ json: { success: true, data: { executions, sourceRuns } } }))
-  await page.route('**/api/agent-news/contents**', (route) => route.fulfill({ json: { success: true, data: { contents } } }))
+  await page.route('**/api/agent-news/contents**', (route) => {
+    const posts = contents as Record<string, unknown>[]
+    const nonWebPost = posts.map(post => ({ ...post, id: 'non-web-post', postUrl: 'mailto:author@example.com', text: 'Posting dengan tautan non-web' }))
+    return route.fulfill({ json: { success: true, data: { contents: [...posts, ...nonWebPost] } } })
+  })
   await page.route('**/api/agent-news/*/run', async (route) => { const agent=agents[0] as any;executions=[{id:'33333333-3333-4333-8333-333333333333',agentId:agent.id,agentName:agent.name,triggerType:'MANUAL',status:'SUCCESS',startedAt:new Date().toISOString(),completedAt:new Date().toISOString(),errorMessage:null,createdAt:new Date().toISOString()}];sourceRuns=[{id:'44444444-4444-4444-8444-444444444444',executionId:(executions[0] as any).id,platform:'INSTAGRAM',actorId:'apify/instagram-hashtag-scraper',apifyRunId:'RUN-ID-TERBARU',datasetId:'DATASET-TERBARU',status:'SUCCESS',startedAt:new Date().toISOString(),completedAt:new Date().toISOString(),resultsCount:1,newItemsCount:1,duplicateItemsCount:0,errorMessage:null,usageMetadata:null}];contents=[{id:'55555555-5555-4555-8555-555555555555',agentId:agent.id,agentName:agent.name,executionId:(executions[0] as any).id,platform:'INSTAGRAM',externalPostId:'post',postUrl:'https://example.com',author:'Author',text:'Konten relevan',thumbnailUrl:null,searchTerm:'AceKid',productIds:agent.productIds,publishedAt:new Date().toISOString(),retrievedAt:new Date().toISOString(),engagement:{},recommendation:'RECOMMENDED',relevanceScore:90,analysisReason:'Sesuai produk dan tujuan monitoring.',matchedProductIds:agent.productIds,analyzedAt:new Date().toISOString(),analysisModel:'model'}];await route.fulfill({ status: 202, json: { success: true, data: { execution: executions[0] } } }) })
   await page.route('**/api/agent-news/*/status', async (route) => {
     const body = route.request().postDataJSON(); agents = agents.map((item: any) => ({ ...item, status: body.status }))
@@ -45,12 +58,20 @@ test('admin creates an Instagram Agent News and can run Get Now', async ({ page 
   await page.getByRole('button', { name: 'Lanjut' }).click()
   await page.getByRole('button', { name: '＋ Buat Agent', exact: true }).click()
   await expect(page.getByRole('status')).toContainText('Agent News berhasil dibuat')
+  await expect(page.getByLabel('Jumlah data per halaman')).toHaveValue('5')
+  await expect(page.getByRole('button', { name: 'Berikutnya' })).toBeDisabled()
+  await page.getByLabel('Cari Agent News').fill('tidak ada')
+  await expect(page.getByText('Belum ada Agent News.')).toBeVisible()
+  await page.getByLabel('Cari Agent News').clear()
+  await expect(page.getByRole('cell', { name: 'AceKid Plus 3' })).toBeVisible()
   await page.getByRole('button', { name: 'Get Now AceKid Trend Monitor' }).click()
   await expect(page).toHaveURL(/agent-news\/.*tab=history/)
   await expect(page.getByText('RUN-ID-TERBARU')).toBeVisible()
   await page.getByRole('button', { name: 'Data Monitoring' }).click()
-  await expect(page.getByText('REKOMENDASI', { exact: true })).toBeVisible()
+  await expect(page.getByText('REKOMENDASI', { exact: true }).first()).toBeVisible()
   await expect(page.getByText('Konten relevan')).toBeVisible()
+  await expect(page.getByText('Posting dengan tautan non-web')).toBeVisible()
+  await expect(page.getByRole('link', { name: /Lihat posting asli/ })).toHaveAttribute('href', 'https://example.com')
   await page.getByRole('button', { name: 'Kembali ke Daftar Agent' }).click()
 
   await page.getByRole('button', { name: 'Edit agent' }).click()

@@ -49,3 +49,24 @@ it('retries an ambiguous Tebar response with the same idempotency key and payloa
     vi.unstubAllGlobals()
   }
 })
+
+it('scopes publication reads to permitted social accounts', async () => {
+  const publication = { postId: 'post', accounts: ['account-a', 'account-b'], scheduledAt: null, status: 'published', profile: 'profile' }
+  const payload = { id: 'content', publication, image: 'image', createdAt: '2026-11-29T00:00:00Z' }
+  const row = { status: 'APPROVED', payload, signal_key: null }
+  const pool = {
+    query: vi.fn(async (sql: string) => sql.includes('JSON_EXTRACT')
+      ? [[{ id: payload.id, at: payload.createdAt, publication }]]
+      : [[row]]),
+    execute: vi.fn(async () => [[row]]),
+  }
+  const generator = new ContentGenerator(pool as unknown as Pool, new MemoryStore(), Buffer.alloc(32).toString('base64'))
+  expect(await generator.list(['other'])).toEqual([])
+  expect(await generator.list(['account-a'])).toMatchObject([{ publication: { accounts: ['account-a'] } }])
+  const range = ['2026-11-28T00:00:00Z', '2026-11-30T00:00:00Z'] as const
+  expect(await generator.calendar(...range, [])).toEqual([])
+  expect(await generator.calendar(...range, ['account-a'])).toHaveLength(1)
+  await expect(generator.calendarImages(payload.id, ['other'])).rejects.toMatchObject({ status: 404 })
+  await expect(generator.calendarImages(payload.id, ['account-a'])).resolves.toEqual(['image'])
+  await expect(generator.comments(payload.id, undefined, false, ['account-a'])).rejects.toMatchObject({ status: 404 })
+})

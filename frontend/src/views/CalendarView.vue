@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import DashboardIcon from '../components/DashboardIcon.vue'
 import { api } from '../lib/api'
 import { auth } from '../lib/auth'
 import { platformLogo, platformName } from '../lib/accounts'
@@ -10,6 +11,7 @@ interface Entry {
   caption: string | null
   productId: string
   productName: string
+  createdAt?: string | null
   at: string
   status: string
   platforms: string[]
@@ -25,16 +27,23 @@ const fullDate = new Intl.DateTimeFormat('id-ID', { timeZone: 'UTC', weekday: 'l
 const key = (date: Date) => date.toISOString().slice(0, 10)
 const dayMs = 86_400_000
 const addDays = (date: Date, days: number) => new Date(date.getTime() + days * dayMs)
-const monday = (date: Date) => addDays(date, -((date.getUTCDay() + 6) % 7))
+const sunday = (date: Date) => addDays(date, -date.getUTCDay())
 const monthStart = (date: Date, offset = 0) => new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + offset, 1))
 const today = ref(dateKey.format(new Date()))
 const anchor = ref(new Date(today.value))
-const mode = ref<'month' | 'week' | 'agenda'>(window.matchMedia('(max-width: 700px)').matches ? 'agenda' : 'month')
+const mode = ref<'month' | 'week' | 'day'>(window.matchMedia('(max-width: 700px)').matches ? 'day' : 'month')
 const items = ref<Entry[]>([])
 const selected = ref<Entry>()
 const detailDialog = ref<HTMLDialogElement>()
 const detailDate = new Intl.DateTimeFormat('id-ID', {
   timeZone: timezone, dateStyle: 'full', timeStyle: 'short',
+})
+
+const dayTitle = new Intl.DateTimeFormat('id-ID', { timeZone: timezone, dateStyle: 'full' })
+const selectedDayCount = computed(() => {
+  const item = selected.value
+  if (!item) return 0
+  return days.value.find(day => day.key === dateKey.format(new Date(item.at)))?.entries.length ?? 0
 })
 
 interface Comment {
@@ -115,22 +124,24 @@ const search = ref('')
 const loading = ref(true)
 const error = ref('')
 const revision = ref(0)
-const weekdays = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min']
+const weekdays = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT']
 const labels: Record<string, string> = {
   scheduled: 'Terjadwal', published: 'Sudah terbit', partial: 'Terbit sebagian',
   publishing: 'Sedang terbit', failed: 'Gagal', canceled: 'Dibatalkan',
   draft: 'Draft di Tebar', unknown: 'Perlu diperiksa',
 }
 const state = (item: Entry) => item.confirmed && Object.hasOwn(labels, item.status) ? item.status : 'unknown'
-const start = computed(() => monday(mode.value === 'week' ? anchor.value : monthStart(anchor.value)))
+const start = computed(() => mode.value === 'day' ? anchor.value
+  : sunday(mode.value === 'week' ? anchor.value : monthStart(anchor.value)))
 const end = computed(() => mode.value === 'week' ? addDays(start.value, 7)
-  : addDays(monday(addDays(monthStart(anchor.value, 1), -1)), 7))
+  : mode.value === 'day' ? addDays(start.value, 1)
+  : addDays(sunday(addDays(monthStart(anchor.value, 1), -1)), 7))
 const period = computed(() => mode.value === 'week'
   ? `${fullDate.format(start.value)} – ${fullDate.format(addDays(end.value, -1))}`
-  : month.format(anchor.value))
+  : mode.value === 'day' ? fullDate.format(anchor.value) : month.format(anchor.value))
 const range = computed(() => new URLSearchParams({
-  from: new Date(`${key(mode.value === 'week' ? start.value : monthStart(anchor.value))}T00:00:00+07:00`).toISOString(),
-  to: new Date(`${key(mode.value === 'week' ? end.value : monthStart(anchor.value, 1))}T00:00:00+07:00`).toISOString(),
+  from: new Date(`${key(mode.value === 'month' ? monthStart(anchor.value) : start.value)}T00:00:00+07:00`).toISOString(),
+  to: new Date(`${key(mode.value === 'month' ? monthStart(anchor.value, 1) : end.value)}T00:00:00+07:00`).toISOString(),
 }).toString())
 
 watch([range, revision], async ([query], previous, cleanup) => {
@@ -175,10 +186,14 @@ const days = computed(() => {
     return { key: key(date), date, entries: grouped.get(key(date)) ?? [] }
   })
 })
-const shownDays = computed(() => mode.value === 'agenda' ? days.value.filter((day) => day.entries.length) : days.value)
+function showDay(date: Date) {
+  anchor.value = date
+  mode.value = 'day'
+}
 
 function move(direction: number) {
-  anchor.value = mode.value === 'week' ? addDays(anchor.value, direction * 7) : monthStart(anchor.value, direction)
+  anchor.value = mode.value === 'month' ? monthStart(anchor.value, direction)
+    : addDays(anchor.value, direction * (mode.value === 'week' ? 7 : 1))
 }
 
 function goToday() {
@@ -192,69 +207,78 @@ function goToday() {
     <header class="heading">
       <div>
         <h1>Content Plan</h1>
-        <p>Pantau jadwal unggah dan status publikasi media sosial.</p>
+        <p>Pantau jadwal unggah dan status publikasi media sosial</p>
       </div>
       <RouterLink class="action" :to="auth.isAdmin.value ? '/content/new' : '/content'">
-        {{ auth.isAdmin.value ? '+ Buat Konten' : 'Buka Content Idea Generator' }}
+        <DashboardIcon v-if="auth.isAdmin.value" name="add" />
+        {{ auth.isAdmin.value ? 'Buat Konten Baru' : 'Buka Content Idea Generator' }}
       </RouterLink>
     </header>
 
     <div class="summary" aria-label="Ringkasan periode kalender">
       <article v-for="[name, count] in counts" :key="name" :data-state="name">
-        <span>{{ name === 'attention' ? 'Perlu perhatian' : labels[name] }}</span>
-        <strong>{{ loading || error ? '–' : count }}</strong>
+        <span>{{ name === 'attention' ? 'Perlu Perhatian' : name === 'published' ? 'Sudah Terbit' : labels[name] }}</span>
+        <strong>{{ loading || error ? '–' : count }} konten</strong>
+        <svg viewBox="0 0 120 108" aria-hidden="true">
+          <path d="M115 11C84 29 55 51 19 58c-16 3-27 0-14-10 12-9 27-2 40 6 13 9 27 14 34 25 11 19-23 16-43 9-21-7-35 12-27 17 13 8 39-7 55-20l56-53z" fill="currentColor" />
+        </svg>
       </article>
     </div>
 
     <div class="board" :aria-busy="loading">
       <div class="toolbar">
         <div class="period">
-          <button type="button" aria-label="Periode sebelumnya" @click="move(-1)">‹</button>
-          <button type="button" aria-label="Periode berikutnya" @click="move(1)">›</button>
-          <button type="button" @click="goToday">Hari ini</button>
-          <h2>{{ period }}</h2>
+          <button class="today-button" type="button" @click="goToday">Hari ini</button>
+          <button class="arrow" type="button" aria-label="Periode sebelumnya" @click="move(-1)"></button>
+          <button class="arrow next" type="button" aria-label="Periode berikutnya" @click="move(1)"></button>
         </div>
+        <h2>{{ period }}</h2>
         <div class="view-options" aria-label="Tampilan kalender">
-          <button v-for="option in [{ id: 'month', label: 'Bulan' }, { id: 'week', label: 'Minggu' }, { id: 'agenda', label: 'Agenda' }] as const"
+          <button v-for="option in [{ id: 'month', label: 'Bulan' }, { id: 'week', label: 'Minggu' }, { id: 'day', label: 'Harian' }] as const"
             :key="option.id" type="button" :aria-pressed="mode === option.id" @click="mode = option.id">{{ option.label }}</button>
         </div>
       </div>
       <div class="filters">
-        <input v-model="search" type="search" aria-label="Cari konten" placeholder="Cari judul atau produk" />
+        <label class="search">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+            <circle cx="10.5" cy="10.5" r="8.5" /><path d="m17 17 5 5" />
+          </svg>
+          <input v-model="search" type="search" aria-label="Cari konten" placeholder="Cari judul atau produk ..." />
+        </label>
         <select v-model="product" aria-label="Produk">
-          <option value="">Semua produk</option>
+          <option value="">Semua Produk</option>
           <option v-if="product && !products.some(([id]) => id === product)" :value="product">Produk terpilih</option>
           <option v-for="[id, name] in products" :key="id" :value="id">{{ name }}</option>
         </select>
         <select v-model="platform" aria-label="Platform">
-          <option value="">Semua platform</option>
+          <option value="">Semua Platform</option>
           <option v-if="platform && !platforms.includes(platform)" :value="platform">{{ platformName(platform) }}</option>
           <option v-for="name in platforms" :key="name" :value="name">{{ platformName(name) }}</option>
         </select>
         <select v-model="status" aria-label="Status">
-          <option value="">Semua status</option>
+          <option value="">Semua Status</option>
           <option v-for="(label, value) in labels" :key="value" :value="value">{{ label }}</option>
         </select>
-        <button type="button" :disabled="loading" @click="revision++">Segarkan</button>
-        <span class="zone">WIB · UTC+7</span>
       </div>
-      <p v-if="error" class="feedback error" role="alert">{{ error }}</p>
+      <p v-if="error" class="feedback error" role="alert">{{ error }} <button type="button" @click="revision++">Segarkan</button></p>
       <p v-else-if="loading" class="feedback" role="status">Memuat kalender…</p>
       <p v-else-if="!visible.length" class="feedback" role="status">
         {{ items.length ? 'Tidak ada konten yang cocok dengan filter.' : 'Belum ada jadwal publikasi untuk periode ini.' }}
       </p>
 
-      <div v-if="!error && (mode !== 'agenda' || visible.length)" class="calendar-scroll">
-        <div :class="mode === 'agenda' ? 'agenda' : 'grid'" :data-mode="mode">
-          <div v-for="day in mode === 'agenda' ? [] : weekdays" :key="day" class="weekday">{{ day }}</div>
-          <section v-for="day in shownDays" :key="day.key" class="day"
+      <div v-if="!error && (mode !== 'day' || visible.length)" class="calendar-scroll"
+        :tabindex="mode === 'day' ? undefined : 0" :role="mode === 'day' ? undefined : 'region'"
+        :aria-label="mode === 'day' ? undefined : 'Kisi kalender publikasi'">
+        <div :class="mode === 'day' ? 'day' : 'grid'" :data-mode="mode">
+          <div v-for="day in mode === 'day' ? [] : weekdays" :key="day" class="weekday">{{ day }}</div>
+          <section v-for="day in days" :key="day.key" class="day"
             :class="{ today: day.key === today, outside: mode !== 'week' && day.date.getUTCMonth() !== anchor.getUTCMonth() }"
             :aria-label="fullDate.format(day.date)">
             <h3 :aria-current="day.key === today ? 'date' : undefined">
-              {{ mode === 'agenda' ? fullDate.format(day.date) : day.date.getUTCDate() }}
+              {{ mode === 'day' ? fullDate.format(day.date) : day.date.getUTCDate() }}
             </h3>
             <div v-if="day.entries.length" class="entries">
-              <button v-for="item in day.entries" :key="item.id" type="button" class="entry" :data-state="state(item)"
+              <button v-for="item in (mode === 'month' ? day.entries.slice(0, 1) : day.entries)" :key="item.id" type="button" class="entry" :data-state="state(item)"
                 aria-haspopup="dialog" @click="openDetails(item)">
                 <span class="meta">
                   <time :datetime="item.at">{{ clock.format(new Date(item.at)) }}</time>
@@ -267,156 +291,287 @@ function goToday() {
                 </span>
                 <strong class="entry-title">{{ item.title }}</strong>
                 <span class="product">{{ item.productName }}</span>
-                <span class="state">{{ labels[state(item)] }}</span>
+                <span class="state">{{ state(item) === 'published' ? 'Diposting' : state(item) === 'scheduled' ? 'Dijadwalkan' : labels[state(item)] }}</span>
+              </button>
+              <button v-if="mode === 'month' && day.entries.length > 1" type="button" class="more" @click="showDay(day.date)">
+                {{ day.entries.length - 1 }}+ lainnya
               </button>
             </div>
           </section>
         </div>
       </div>
-      <footer>Waktu mengikuti jadwal atau waktu persetujuan untuk konten yang langsung dikirim.</footer>
     </div>
 
     <dialog ref="detailDialog" class="schedule-dialog" aria-labelledby="schedule-title" @close="closeDetails">
       <div v-if="selected" class="schedule-detail" :data-state="state(selected)">
         <header>
-          <div>
-            <span class="schedule-status">{{ labels[state(selected)] }}</span>
-            <h2 id="schedule-title">{{ selected.title }}</h2>
-          </div>
+          <h2 id="schedule-title">{{ dayTitle.format(new Date(selected.at)) }}</h2>
+          <span class="schedule-count" :aria-label="`${selectedDayCount} konten pada tanggal ini`">{{ selectedDayCount }}</span>
           <form method="dialog">
             <button type="submit" class="close-detail" aria-label="Tutup detail jadwal" autofocus>×</button>
           </form>
         </header>
-        <dl>
-          <div>
-            <dt>{{ selected.scheduled ? 'Jadwal unggah' : 'Waktu persetujuan' }}</dt>
-            <dd><time :datetime="selected.at">{{ detailDate.format(new Date(selected.at)) }} WIB</time></dd>
-          </div>
-          <div><dt>Produk</dt><dd>{{ selected.productName }}</dd></div>
-          <div>
-            <dt>Platform</dt>
-            <dd class="detail-platforms">
-              <span v-for="name in selected.platforms" :key="name">
-                <img v-if="platformLogo(name)" :src="platformLogo(name)" alt="" />
-                {{ platformName(name) }}
-              </span>
-              <span v-if="!selected.platforms.length">Platform tidak tersedia</span>
-            </dd>
-          </div>
-        </dl>
-        <section class="schedule-caption schedule-media">
-          <h3>Gambar</h3>
-          <p v-if="imageStatus" role="status">{{ imageStatus }}</p>
-          <template v-else-if="images.length">
-            <img :src="images[imageIndex]" :alt="`${selected.title} · Gambar ${imageIndex + 1}`" />
-            <div v-if="images.length > 1" class="media-controls">
-              <button type="button" :disabled="imageIndex === 0" @click="imageIndex--">Sebelumnya</button>
-              <span aria-live="polite">{{ imageIndex + 1 }} / {{ images.length }}</span>
-              <button type="button" :disabled="imageIndex === images.length - 1" @click="imageIndex++">Berikutnya</button>
+        <div class="schedule-scroll" tabindex="0" role="region" aria-label="Detail konten">
+          <article class="schedule-card">
+            <div class="schedule-summary">
+              <h3>{{ selected.title }}</h3>
+              <p v-if="selected.caption">{{ selected.caption }}</p>
             </div>
-          </template>
-        </section>
-        <section v-if="selected.caption" class="schedule-caption">
-          <h3>Caption</h3>
-          <p>{{ selected.caption }}</p>
-        </section>
-        <section class="schedule-caption schedule-comments">
-          <h3>Komentar</h3>
-          <p v-if="commentsLoading" role="status">Memuat komentar…</p>
-          <p v-else-if="commentsError" role="alert">{{ commentsError }}</p>
-          <p v-else-if="!commentsAvailable">Komentar tersedia setelah konten terbit.</p>
-          <p v-else-if="!comments.length">Belum ada komentar tersinkron.</p>
-          <ul v-if="comments.length">
-            <li v-for="comment in comments" :key="comment.id">
-              <b>{{ comment.author_username || 'Pengguna' }}</b>
-              <p>{{ comment.text || 'Komentar tanpa teks' }}</p>
-            </li>
-          </ul>
-          <button v-if="commentsError || nextCursor" type="button" :disabled="commentsLoading"
-            @click="readComments(nextCursor ?? undefined)">{{ commentsError ? 'Coba lagi' : 'Muat komentar lainnya' }}</button>
-        </section>
+            <dl>
+              <div>
+                <dt>Waktu Dibuat</dt>
+                <dd>
+                  <time v-if="selected.createdAt && Number.isFinite(Date.parse(selected.createdAt))" :datetime="selected.createdAt">
+                    {{ detailDate.format(new Date(selected.createdAt)) }}
+                  </time>
+                  <span v-else>—</span>
+                </dd>
+              </div>
+              <div><dt>Produk</dt><dd>{{ selected.productName }}</dd></div>
+              <div class="schedule-full"><dt>Judul Konten</dt><dd>{{ selected.title }}</dd></div>
+              <div class="schedule-full"><dt>Caption</dt><dd class="detail-caption">{{ selected.caption || '—' }}</dd></div>
+              <div>
+                <dt>Publikasi</dt>
+                <dd><span class="schedule-status">{{ state(selected) === 'scheduled' ? 'Dijadwalkan' : labels[state(selected)] }}</span></dd>
+              </div>
+              <div>
+                <dt>Platform</dt>
+                <dd class="detail-platforms">
+                  <span v-for="name in selected.platforms" :key="name">
+                    <img v-if="platformLogo(name)" :src="platformLogo(name)" alt="" />
+                    {{ platformName(name) }}
+                  </span>
+                  <span v-if="!selected.platforms.length">—</span>
+                </dd>
+              </div>
+            </dl>
+            <section class="schedule-caption schedule-media">
+              <h3>Gambar</h3>
+              <p v-if="imageStatus" role="status">{{ imageStatus }}</p>
+              <template v-else-if="images.length">
+                <img :src="images[imageIndex]" :alt="`${selected.title} · Gambar ${imageIndex + 1}`" />
+                <div v-if="images.length > 1" class="media-controls">
+                  <button type="button" :disabled="imageIndex === 0" @click="imageIndex--">Sebelumnya</button>
+                  <span aria-live="polite">{{ imageIndex + 1 }} / {{ images.length }}</span>
+                  <button type="button" :disabled="imageIndex === images.length - 1" @click="imageIndex++">Berikutnya</button>
+                </div>
+              </template>
+            </section>
+            <section class="schedule-caption">
+              <h3>{{ selected.scheduled ? 'Jadwal unggah' : 'Waktu persetujuan' }}</h3>
+              <p><time :datetime="selected.at">{{ detailDate.format(new Date(selected.at)) }} WIB</time></p>
+            </section>
+            <section class="schedule-caption schedule-comments">
+              <h3>Komentar</h3>
+              <p v-if="commentsLoading" role="status">Memuat komentar…</p>
+              <p v-else-if="commentsError" role="alert">{{ commentsError }}</p>
+              <p v-else-if="!commentsAvailable">Komentar tersedia setelah konten terbit.</p>
+              <p v-else-if="!comments.length">Belum ada komentar tersinkron.</p>
+              <ul v-if="comments.length">
+                <li v-for="comment in comments" :key="comment.id">
+                  <b>{{ comment.author_username || 'Pengguna' }}</b>
+                  <p>{{ comment.text || 'Komentar tanpa teks' }}</p>
+                </li>
+              </ul>
+              <button v-if="commentsError || nextCursor" type="button" :disabled="commentsLoading"
+                @click="readComments(nextCursor ?? undefined)">{{ commentsError ? 'Coba lagi' : 'Muat komentar lainnya' }}</button>
+            </section>
+          </article>
+        </div>
       </div>
     </dialog>
   </section>
 </template>
 
 <style scoped>
-.calendar{--navy:#0c2238;--line:#d9e8ef;--muted:#506b7d;--teal:#007987;color:var(--navy)}
-.heading,.toolbar,.period,.filters,.view-options,.meta,.platforms{display:flex;align-items:center;gap:8px}
-.heading,.toolbar{justify-content:space-between;flex-wrap:wrap;gap:14px}
-.heading{margin-bottom:22px}
-.heading h1{font-size:clamp(2rem,4vw,3rem);margin-bottom:9px}
-.heading p{color:var(--muted);margin:0}
-.action,.toolbar button,.filters button{min-height:38px;border:1px solid var(--line);border-radius:9px;padding:8px 11px;background:white;color:var(--navy);font-weight:750;text-decoration:none;cursor:pointer}
-.action{background:#007987;color:white;border-color:transparent;padding:11px 15px}
-.summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:18px}
-.summary article{background:linear-gradient(115deg,white,#f0fbfe);border:1px solid var(--line);border-top:3px solid var(--accent);border-radius:13px;padding:12px 16px;display:grid;gap:4px}
-.summary span{color:var(--muted);font-weight:700;font-size:.83rem}
-.summary strong{font-size:1.6rem}
-[data-state]{--accent:#64768b;--tint:#edf2f7}
-[data-state=scheduled]{--accent:#135ea3;--tint:#e6f2ff}
-[data-state=published]{--accent:#176447;--tint:#e5f6ec}
-[data-state=attention],[data-state=partial],[data-state=unknown]{--accent:#825105;--tint:#fff4db}
-[data-state=failed],[data-state=canceled]{--accent:#9b352f;--tint:#ffefed}
-.board{background:white;border:1px solid var(--line);border-radius:17px;overflow:hidden}
-.toolbar,.filters,.board footer{padding:13px 15px}
-.period{flex-wrap:wrap}
-.period h2{font-size:1.05rem;margin:0 0 0 5px}
-.toolbar button:hover,.filters button:hover,.view-options button[aria-pressed=true]{background:#e1f8fb;color:#005965}
-.filters button:disabled{opacity:.55;cursor:wait}
-.filters{border-top:1px solid var(--line);flex-wrap:wrap}
-.filters input,.filters select{width:auto;max-width:100%;min-height:38px;padding:7px 9px;border-color:var(--line);color:var(--navy)}
-.filters input{flex:1;min-width:160px}
-.zone,.board footer,.feedback{font-size:.8rem;color:var(--muted)}
-.zone{white-space:nowrap}
-.feedback{margin:0;padding:11px 15px;border-top:1px solid var(--line)}
-.feedback.error{color:#822c21}
-.calendar-scroll{overflow:auto}
-.grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));min-width:730px}
-.weekday,.day{border-top:1px solid var(--line)}
-.weekday{padding:8px;background:#f3fafc;text-align:center;font-size:.78rem;font-weight:800;color:var(--muted)}
-.day{min-width:0;min-height:103px;padding:7px}
-.grid .day:not(:nth-child(7n)){border-right:1px solid var(--line)}
-.grid[data-mode=week] .day{min-height:230px}
-.day.outside{background:#f6f9fb}
-.day.today{background:#edfafd}
-.day h3{display:inline-grid;place-items:center;min-width:27px;min-height:27px;margin:0 0 6px;padding:2px 5px;font-size:.84rem;color:#37546a}
-.day.today h3{border-radius:8px;background:var(--teal);color:white}
-.entries{display:grid;gap:5px}
-.entry{min-width:0;display:grid;gap:3px;padding:6px;text-align:left;cursor:pointer;border:0;border-left:3px solid var(--accent);border-radius:7px;background:var(--tint);text-decoration:none;color:var(--navy)}
-.entry:hover .entry-title{text-decoration:underline}
-.meta{justify-content:space-between;color:var(--muted);font-size:.71rem;font-weight:750}
-.platforms{gap:3px;flex-wrap:wrap;justify-content:flex-end}
-.platforms img{width:14px;height:14px}
-.entry-title,.product{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.entry-title{font-size:.77rem}
-.product,.state{font-size:.69rem}
-.product{color:var(--muted)}
-.state{color:var(--accent);font-weight:800}
-.agenda .day{min-height:0;padding:9px 15px 13px}
-.agenda .entries{grid-template-columns:repeat(auto-fill,minmax(min(100%,200px),1fr))}
-.board footer{border-top:1px solid var(--line)}
-.schedule-dialog{width:min(540px,calc(100% - 28px));max-height:calc(100dvh - 32px);padding:0;border:1px solid var(--line);border-radius:19px;color:var(--navy);box-shadow:0 20px 70px #0c22383d}
-.schedule-dialog::backdrop{background:#102c4566}
-.schedule-detail header{display:flex;justify-content:space-between;align-items:flex-start;gap:18px;padding:22px;border-bottom:1px solid var(--line);background:linear-gradient(120deg,#f5fcff,var(--tint))}
-.schedule-detail h2{margin:10px 0 0;font-size:clamp(1.3rem,4vw,1.75rem);overflow-wrap:anywhere}
-.schedule-status{display:inline-block;padding:4px 9px;border-radius:999px;background:var(--tint);color:var(--accent);font-size:.8rem;font-weight:800}
-.close-detail{width:42px;height:42px;border:1px solid var(--line);border-radius:11px;background:white;color:var(--navy);font-size:1.45rem;cursor:pointer}
-.close-detail:hover{background:#e1f8fb}
-.schedule-detail dl{display:grid;gap:14px;margin:0;padding:20px 22px}
-.schedule-detail dt{margin-bottom:4px;color:var(--muted);font-size:.8rem;font-weight:700}
-.schedule-detail dd{margin:0;font-weight:750;overflow-wrap:anywhere}
-.detail-platforms{display:flex;flex-wrap:wrap;gap:8px}
-.detail-platforms span{display:inline-flex;align-items:center;gap:5px;padding:4px 8px;border-radius:8px;background:#eef6fa;font-size:.8rem}
-.detail-platforms img{width:16px;height:16px}
-.schedule-caption{padding:16px 22px 22px;border-top:1px solid var(--line)}
-.schedule-caption h3{margin:0 0 8px;font-size:.9rem}
-.schedule-caption p{margin:0;color:var(--muted);white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5}
-.schedule-media>img{display:block;width:100%;max-height:420px;object-fit:contain;border-radius:10px;background:#f3fafc}
+.calendar {
+  --navy: #131c2c;
+  --line: #e2e5e9;
+  --muted: #506176;
+  --teal: #087d89;
+  --gradient: linear-gradient(105deg, #61c9d1, #19a5b7);
+  --board-padding: clamp(12px, 1.3vw, 18px);
+  color: var(--navy);
+}
+.heading, .period, .view-options, .filters, .meta, .platforms { display: flex; align-items: center; }
+.heading { justify-content: space-between; flex-wrap: wrap; gap: 14px; margin-bottom: 27px; }
+.calendar .heading h1 { margin: 0 0 6px; font-size: clamp(1.5rem, 1.25rem + .5vw, 1.875rem); letter-spacing: -.015em; }
+.heading p { margin: 0; color: var(--muted); font-size: 1rem; }
+.action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 44px;
+  padding-inline: clamp(16px, 1.9vw, 30px);
+  font-size: .9375rem;
+  border-radius: 15px;
+  background: var(--gradient);
+  color: #101e2a;
+  font-weight: 700;
+  text-decoration: none;
+}
+.action svg { width: 22px; height: 22px; }
+.summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--board-padding); margin-bottom: var(--board-padding); }
+.summary article {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: grid;
+  align-content: center;
+  gap: 6px;
+  min-height: 78px;
+  padding: 12px var(--board-padding);
+  border: 1px solid #d9edf0;
+  border-radius: 18px;
+  background: white;
+  box-shadow: 0 6px 28px #144c5c08;
+}
+.summary article[data-state=scheduled] { background: var(--gradient); border-color: transparent; }
+.summary article svg { position: absolute; z-index: -1; right: -1px; bottom: 0; height: 95%; color: #eaf8fa; }
+.summary article[data-state=scheduled] svg { color: #fff4; }
+.summary span { color: var(--muted); }
+.summary article[data-state=scheduled] span { color: inherit; }
+.summary strong { font-size: 1.125rem; }
+[data-state] { --accent: #516278; --tint: #edf2f7; }
+[data-state=scheduled] { --accent: #a04c00; --stripe: #ff901c; --tint: #fdf5ea; }
+[data-state=published] { --accent: #157745; --stripe: #20c874; --tint: #ebfbf2; }
+[data-state=attention], [data-state=partial], [data-state=unknown] { --accent: #825105; --tint: #fff4db; }
+[data-state=failed], [data-state=canceled] { --accent: #9b352f; --tint: #ffefed; }
+.board { padding: var(--board-padding); background: white; border-radius: 18px; }
+.toolbar { display: grid; grid-template-columns: 20% minmax(0, 1fr) 38%; align-items: center; gap: 12px; padding-bottom: var(--board-padding); border-bottom: 1px solid var(--line); }
+.toolbar h2 { margin: 0; text-align: center; font-size: 1.125rem; }
+.period, .view-options { gap: clamp(4px, 1vw, 16px); }
+.toolbar button, .feedback button, .more { color: inherit; cursor: pointer; background: white; border: 0; }
+.toolbar .today-button { margin-right: clamp(0px, 1vw, 16px); min-height: clamp(38px, 3.1vw, 50px); padding-inline: clamp(10px, 1.6vw, 26px); border: 1px solid #17a9b9; border-radius: 13px; color: var(--teal); font-weight: 700; white-space: nowrap; }
+.arrow { display: grid; place-items: center; width: 37px; height: 40px; border-radius: 8px; flex: none; }
+.arrow::before { content: ''; width: 11px; height: 11px; border: solid currentColor; border-width: 0 0 2px 2px; transform: rotate(45deg); }
+.arrow.next::before { transform: rotate(225deg); }
+.view-options { gap: 4px; padding: clamp(4px, .5vw, 8px); border: 1px solid #dceef0; border-radius: 999px; }
+.view-options button { flex: 1; min-height: 36px; padding: 4px; border-radius: inherit; color: var(--muted); font-size: .875rem; }
+.toolbar button:hover, .feedback button:hover, .more:hover { background: #e9fbfc; }
+.view-options button[aria-pressed=true] { color: #101e2a; background: var(--gradient); font-weight: 700; }
+.filters { gap: var(--board-padding); flex-wrap: wrap; margin-block: var(--board-padding); }
+.search { position: relative; flex: 1 1 220px; min-width: 0; }
+.search svg { position: absolute; top: 50%; left: 18px; width: 24px; height: 24px; transform: translateY(-50%); pointer-events: none; }
+.filters input, .filters select { min-height: 44px; border-color: var(--line); border-radius: 14px; color: var(--navy); }
+.filters input { padding-left: 56px; font-size: 1rem; }
+.filters input::placeholder { color: #687c91; }
+.filters select { width: auto; max-width: min(100%, 15rem); padding-inline: 16px 28px; appearance: none; background: white url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='m1 1 5 5 5-5' fill='none' stroke='%23506176' stroke-width='1.5'/%3E%3C/svg%3E") right 15px center / 12px 8px no-repeat; }
+@media (min-width: 1101px) {
+  .filters select { width: 14.9%; text-overflow: ellipsis; }
+  .filters select:nth-of-type(2) { width: 15.8%; }
+  .filters select:nth-of-type(3) { width: 14.55%; }
+}
+.feedback { margin: 0 0 10px; color: var(--muted); font-size: .875rem; }
+.feedback.error { color: #822c21; }
+.feedback button { border: 1px solid var(--line); border-radius: 8px; padding: 5px 10px; }
+.calendar-scroll { overflow: auto; }
+.calendar-scroll:focus-visible { outline: 2px solid #087a91; outline-offset: 2px; }
+.grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); min-width: 700px; border: solid var(--line); border-width: 1px 0 0 1px; }
+.weekday, .grid .day { border: solid var(--line); border-width: 0 1px 1px 0; }
+.weekday { padding: 12px 13px; background: #f6f7f9; color: var(--muted); }
+.day { min-width: 0; padding: clamp(8px, .85vw, 13px); }
+.grid .day { display: flex; flex-direction: column; justify-content: space-between; gap: 4px; min-height: 100px; }
+.grid[data-mode=week] .day { min-height: 230px; }
+.day.outside { background: #f6f7f9; color: #677a90; }
+.day.today { background: #e9fbfc; box-shadow: inset 0 0 0 2px #81d5df; }
+.day h3 { margin: 3px 0 0; font-size: 1.125rem; }
+.entries { display: grid; gap: 4px; min-width: 0; }
+.entry { min-width: 0; display: grid; gap: 3px; padding: 6px; text-align: left; cursor: pointer; border: 0; border-left: 4px solid var(--stripe, var(--accent)); border-radius: 7px; background: var(--tint); color: var(--navy); }
+.entry:hover .entry-title { text-decoration: underline; }
+.meta { justify-content: space-between; gap: 5px; color: var(--muted); font-size: .65rem; }
+.platforms { gap: 3px; flex-wrap: wrap; justify-content: flex-end; }
+.platforms img { width: 12px; height: 12px; }
+.entry-title, .product { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.entry-title { font-size: .72rem; }
+.product, .state, .more { font-size: .65rem; }
+.product, .more { color: var(--muted); }
+.state { color: var(--accent); font-weight: 700; }
+.more { background: transparent; border-radius: 6px; min-height: 22px; }
+.agenda .day { padding: 14px; border: 1px solid var(--line); border-radius: 12px; }
+.agenda .entries { margin-top: 12px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); }
+.agenda .entry-title { white-space: normal; font-size: .875rem; }
+.agenda .meta, .agenda .state, .agenda .product { font-size: .75rem; }
+.schedule-dialog {
+  --detail-padding: clamp(12px, 4vw, 24px);
+  width: min(590px, calc(100% - 24px));
+  max-height: calc(100dvh - 32px);
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 16px;
+  background: white;
+  color: #0f172a;
+  box-shadow: 0 20px 70px #0c22383d;
+}
+.schedule-dialog::backdrop { background: #102c4566; }
+.schedule-detail { display: flex; flex-direction: column; max-height: inherit; }
+.schedule-detail header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-inline: var(--detail-padding);
+  padding-block: var(--detail-padding) 11px;
+  border-bottom: 1px solid #dfe5ee;
+}
+.schedule-detail h2 { margin: 0; font-size: clamp(1rem, 3vw, 1.1875rem); }
+.schedule-detail form { margin-left: auto; }
+.schedule-count {
+  display: grid;
+  place-items: center;
+  min-width: 40px;
+  min-height: 40px;
+  padding-inline: 6px;
+  border-radius: 8px;
+  background: #e9fbfc;
+  color: #087d89;
+  font-weight: 700;
+}
+.close-detail { width: 42px; height: 42px; padding: 0; border: 0; border-radius: 8px; background: white; color: #607189; font-size: 2rem; cursor: pointer; }
+.close-detail:hover { background: #e1f8fb; }
+.schedule-scroll {
+  min-height: 0;
+  margin: var(--detail-padding) 6px var(--detail-padding) var(--detail-padding);
+  padding-right: 7px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  scrollbar-color: #28adbf #eef3f7;
+}
+.schedule-card { padding: var(--detail-padding); border: 1px solid #dfe5ee; border-radius: 13px; }
+.schedule-summary { padding-bottom: 30px; border-bottom: 1px solid #dfe5ee; }
+.schedule-summary h3, .schedule-summary p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.schedule-summary h3 { margin: 0; font-size: 1.25rem; }
+.schedule-summary p { margin: 6px 0 0; color: #607189; }
+.schedule-detail dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px 16px; margin: 0; padding-top: 30px; }
+.schedule-full { grid-column: 1 / -1; }
+.schedule-detail dt, .schedule-caption h3 { margin: 0 0 8px; color: #607189; font-size: .9375rem; font-weight: 500; }
+.schedule-detail dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.detail-caption { white-space: pre-wrap; }
+.schedule-status { display: inline-block; padding: 7px 16px; border-radius: 999px; background: var(--tint); color: var(--accent); }
+.detail-platforms { display: flex; flex-wrap: wrap; gap: 8px; color: #415169; }
+.detail-platforms span { display: inline-flex; align-items: center; gap: 10px; }
+.detail-platforms img { width: 24px; height: 24px; }
+.schedule-caption { margin-top: 24px; }
+.schedule-caption p { margin: 0; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
+.schedule-media > img { display: block; width: 100%; height: auto; border-radius: 12px; background: #f3fafc; }
 .media-controls{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:10px}
 .media-controls button,.schedule-comments button{padding:7px 10px;border:1px solid var(--line);border-radius:8px;background:white;color:var(--navy);cursor:pointer}
 .media-controls button:disabled,.schedule-comments button:disabled{opacity:.5;cursor:default}
 .schedule-comments ul{display:grid;gap:10px;margin:10px 0;padding:0;list-style:none}
 .schedule-comments li{padding:10px;border-radius:8px;background:#f3fafc}
-@media(max-width:700px){.summary{gap:7px}.summary article{padding:9px}.summary span{font-size:.72rem}.filters input{flex-basis:100%}}
+@media (max-width: 1100px) {
+  .filters { gap: 10px; }
+  .filters select { padding-inline: 10px 28px; }
+}
+@media (max-width: 700px) {
+  .heading { margin-bottom: 16px; }
+  .summary { gap: 7px; }
+  .summary article { padding: 9px; }
+  .summary span { font-size: .75rem; }
+  .toolbar { grid-template-columns: 1fr 1fr; }
+  .view-options { grid-column: 1 / -1; }
+  .search { flex-basis: 100%; }
+}
 </style>

@@ -1,5 +1,20 @@
+@font-face {
+  font-family: Inter;
+  src: url('/fonts/InterVariable.woff2') format('woff2');
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: Inter;
+  src: url('/fonts/InterVariable-Italic.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: italic;
+  font-display: swap;
+}
+
 :root {
-  font-family: "Avenir Next", "Trebuchet MS", sans-serif;
+  font-family: Inter, sans-serif;
   color: #18322d;
   background: #f4f1e8;
   font-synthesis: none;
@@ -14,7 +29,8 @@
 
 * { box-sizing: border-box; }
 body { margin: 0; min-width: 320px; min-height: 100vh; background: radial-gradient(circle at 85% 10%, #e8efbf 0, transparent 28%), var(--cream); }
-button, input, select { font: inherit; }
+button, input, select, textarea { font: inherit; }
+code, kbd, pre, samp { font-family: inherit; }
 button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid var(--orange); outline-offset: 2px; }
 h1, h2, p { margin-top: 0; }
 h1 { font-size: clamp(2rem, 4vw, 4.5rem); line-height: .96; letter-spacing: -.055em; }

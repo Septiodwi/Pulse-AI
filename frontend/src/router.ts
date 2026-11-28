@@ -12,6 +12,7 @@ export const router = createRouter({
   history: createWebHistory(),
   routes: [
     { path: '/login', component: () => import('./views/LoginView.vue') },
+    { path: '/forgot-password', component: () => import('./views/LoginView.vue'), props: { recovery: true } },
     {
       path: '/',
       component: () => import('./layouts/AppLayout.vue'),
