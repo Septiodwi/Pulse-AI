@@ -9,7 +9,7 @@ const route = useRoute()
 const productsWorkspace = computed(() => /^\/products(?:\/|$)/.test(route.path))
 const contentWorkspace = computed(() => /^\/content(?:\/|$)/.test(route.path))
 const agentWorkspace = computed(() => route.path === '/agent-news')
-const styledWorkspace = computed(() => ['/', '/users', '/accounts', '/profile', '/settings', '/calendar'].includes(route.path) || productsWorkspace.value || contentWorkspace.value)
+const styledWorkspace = computed(() => ['/dashboard', '/users', '/accounts', '/profile', '/settings', '/calendar'].includes(route.path) || productsWorkspace.value || contentWorkspace.value)
 const mainNav = ref<HTMLElement>()
 watchPostEffect(async () => {
   const path = route.path
@@ -59,7 +59,7 @@ async function logout() {
 <template>
   <div class="app-shell" :class="{ 'app-shell--styled': styledWorkspace, 'app-shell--calendar': route.path === '/calendar', 'app-shell--products': productsWorkspace, 'app-shell--agent': agentWorkspace, 'app-shell--content': contentWorkspace, 'app-shell--profile': route.path === '/profile', 'app-shell--settings': route.path === '/settings' }">
     <header class="app-topbar">
-      <RouterLink class="pulse-brand" to="/"><img src="/pulse-wordmark.png" width="144" height="52" alt="Pulse" /></RouterLink>
+      <RouterLink class="pulse-brand" to="/dashboard"><img src="/pulse-wordmark.png" width="144" height="52" alt="Pulse" /></RouterLink>
       <details ref="accountMenu" class="dashboard-user" @focusout="closeOnFocusOut" @keydown.esc="closeAccountMenu(true)">
         <summary ref="accountTrigger">
           <b aria-hidden="true">{{ auth.user.value?.name.trim().split(/\s+/).slice(0, 2).map(part => part[0]).join('').toUpperCase() }}</b>
@@ -78,7 +78,7 @@ async function logout() {
     </header>
     <aside class="app-sidebar">
       <nav ref="mainNav" aria-label="Navigasi utama">
-        <RouterLink to="/"><i><DashboardIcon name="dashboard" /></i><span>Dashboard</span></RouterLink>
+        <RouterLink to="/dashboard"><i><DashboardIcon name="dashboard" /></i><span>Dashboard</span></RouterLink>
         <RouterLink v-if="auth.isAdmin.value" to="/users"><i><DashboardIcon name="people" /></i><span>Management User</span></RouterLink>
         <RouterLink v-if="auth.canAccess('accounts')" to="/accounts"><i><DashboardIcon name="accounts" /></i><span>Social Media Account</span></RouterLink>
         <RouterLink v-if="auth.canAccess('products')" to="/products" :class="{ 'content-active': productsWorkspace }"><i><DashboardIcon name="box" /></i><span>Brand Profile</span></RouterLink>

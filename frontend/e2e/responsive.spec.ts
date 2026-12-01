@@ -25,7 +25,7 @@ const data: Record<string, unknown> = {
 }
 const pages = [
   ['/login', 'Selamat datang kembali'],
-  ['/', 'Dashboard'], ['/users', 'Management User'], ['/profile', 'Management Account'],
+  ['/dashboard', 'Dashboard'], ['/users', 'Management User'], ['/profile', 'Management Account'],
   ['/accounts', 'Social Media Account'], ['/products', 'Brand Profile'], ['/products/new', 'Tambah Produk Baru'],
   ['/products/brand/edit', 'Edit Brand Profile'], ['/agent-news', 'AI Content Intelligence'],
   ['/agent-news/demo', 'Agent Pulse'], ['/content', 'Content Idea Generator'], ['/content/new', 'Buat Konten Baru'],

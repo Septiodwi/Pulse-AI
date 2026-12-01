@@ -20,7 +20,7 @@ async function submit() {
   loading.value = true
   try {
     await auth.login(email.value, password.value)
-    await router.push('/')
+    await router.push('/dashboard')
   } catch (cause) {
     error.value = cause instanceof Error ? cause.message : 'Login gagal'
   } finally {

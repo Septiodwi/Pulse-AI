@@ -13,7 +13,7 @@ test('dashboard filters by month and year independently', async ({ page }) => {
       { id: 'past', title: 'Konten Januari', status: 'DRAFT', createdAt: '2025-01-24T02:00:00Z' },
     ] },
   } }))
-  await page.goto('/')
+  await page.goto('/dashboard')
   await expect(page.getByText('Konten November', { exact: true })).toBeVisible()
   const activity = page.getByRole('button', { name: 'Aktivitas Konten' })
   await activity.press('Enter')

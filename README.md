@@ -58,12 +58,11 @@ Admin memiliki akses penuh. Anggota tim melihat modul dan akun sosial berdasarka
 
 ```mermaid
 flowchart TD
-    Open["Buka Pulse"] --> Session{"Sesi masih aktif?"}
-    Session -->|"Tidak"| Login["Masuk dengan email dan password"]
+    Open["Buka Pulse di /"] --> Landing["Landing page"]
+    Landing --> Login["Masuk di /login dengan email dan password"]
     Login --> Valid{"Login berhasil?"}
     Valid -->|"Tidak · tampilkan pesan"| Login
-    Valid -->|"Ya"| Dashboard["Dashboard"]
-    Session -->|"Ya"| Dashboard
+    Valid -->|"Ya"| Dashboard["Dashboard · /dashboard"]
     Dashboard --> Role{"Role pengguna"}
     Role -->|"Admin"| Admin["Kelola Management User, Synchronize, dan AI Content Intelligence"]
     Role -->|"Admin"| Publish["Buat, review, dan setujui publikasi"]

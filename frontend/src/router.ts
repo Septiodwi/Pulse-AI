@@ -11,6 +11,7 @@ declare module 'vue-router' {
 export const router = createRouter({
   history: createWebHistory(),
   routes: [
+    { path: '/', component: () => import('./views/LandingView.vue') },
     { path: '/login', component: () => import('./views/LoginView.vue') },
     { path: '/forgot-password', component: () => import('./views/LoginView.vue'), props: { recovery: true } },
     {
@@ -18,7 +19,7 @@ export const router = createRouter({
       component: () => import('./layouts/AppLayout.vue'),
       meta: { requiresAuth: true },
       children: [
-        { path: '', component: () => import('./views/DashboardView.vue') },
+        { path: 'dashboard', component: () => import('./views/DashboardView.vue') },
         { path: 'users', component: () => import('./views/UsersView.vue'), meta: { admin: true } },
         { path: 'profile', component: () => import('./views/ProfileView.vue') },
         { path: 'accounts', component: () => import('./views/AccountsView.vue'), meta: { module: 'accounts' } },
@@ -40,7 +41,7 @@ export const router = createRouter({
 router.beforeEach(async (to) => {
   if (to.meta.requiresAuth && !auth.state.ready) await auth.load()
   if (to.meta.requiresAuth && !auth.state.user) return '/login'
-  if (to.path === '/login' && auth.state.user) return '/'
-  if (to.meta.module && !auth.canAccess(to.meta.module)) return '/'
-  if (to.meta.admin && auth.state.user?.role !== 'ADMIN') return '/'
+  if (to.path === '/login' && auth.state.user) return '/dashboard'
+  if (to.meta.module && !auth.canAccess(to.meta.module)) return '/dashboard'
+  if (to.meta.admin && auth.state.user?.role !== 'ADMIN') return '/dashboard'
 })

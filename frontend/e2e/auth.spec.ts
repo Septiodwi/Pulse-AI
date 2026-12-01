@@ -1,5 +1,63 @@
 import { expect, test } from '@playwright/test'
 
+test('public landing presents product benefits and links to login', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 })
+  const apiRequests: string[] = []
+  page.on('request', request => {
+    if (new URL(request.url()).pathname.startsWith('/api/')) apiRequests.push(request.url())
+  })
+
+  await page.goto('/')
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('Kelola Bisnis Lebih Mudah & Cepat')
+  const benefits = page.getByRole('list', { name: 'Manfaat Pulse' })
+  await expect(benefits.getByRole('listitem')).toHaveCount(3)
+  await expect(benefits).toContainText('Ide Konten Lebih Cepat')
+  await expect(page.getByText(/Apify|Tebar|Status backend Pulse/)).toHaveCount(0)
+  expect(apiRequests).toEqual([])
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375)
+  await page.getByRole('link', { name: 'Mulai Sekarang', exact: true }).click()
+  await expect(page).toHaveURL(/\/login$/)
+  await expect(page.getByLabel('Email')).toBeVisible()
+})
+
+test('desktop renders the dashboard preview as HTML and keeps navigation interactive', async ({ page }) => {
+  await page.setViewportSize({ width: 935, height: 900 })
+  await page.goto('/')
+  await expect(page.getByRole('heading', { name: 'Dashboard', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Aktivitas Konten' })).toBeVisible()
+  await expect(page.locator('#demo .bars > li')).toHaveCount(7)
+  await expect(page.locator('img[src*="pulse-landing-reference"]')).toHaveCount(0)
+
+  for (const name of ['Produk', 'Harga', 'Kontak']) {
+    const trigger = page.getByRole('navigation', { name: 'Navigasi utama' }).getByRole('button', { name, exact: true })
+    await trigger.click()
+    const dialog = page.getByRole('dialog', { name: 'Coming Soon' })
+    await expect(dialog).toBeVisible()
+    await expect(dialog).toContainText(name)
+    await expect(dialog).toHaveCSS('animation-name', /coming-soon/)
+    await page.keyboard.press('Escape')
+    await expect(dialog).toBeHidden()
+    await expect(trigger).toBeFocused()
+  }
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.getByRole('button', { name: 'Harga', exact: true }).click()
+  await expect(page.getByRole('dialog')).toHaveCSS('animation-name', 'none')
+  await page.getByRole('button', { name: 'Tutup' }).click()
+  await page.getByRole('link', { name: 'Lihat Demo' }).click()
+  await expect(page).toHaveURL(/#demo$/)
+  await expect(page.locator('#demo')).toBeInViewport()
+  await page.getByRole('main').getByRole('link', { name: 'Login', exact: true }).click()
+  await expect(page).toHaveURL(/\/login$/)
+})
+
+test('the dashboard requires login', async ({ page }) => {
+  await page.route('**/api/auth/me', route => route.fulfill({ status: 401 }))
+
+  await page.goto('/dashboard')
+  await expect(page).toHaveURL(/\/login$/)
+  await expect(page.getByLabel('Email')).toBeVisible()
+})
+
 test('login opens the protected dashboard', async ({ page }) => {
   await page.route('**/api/auth/csrf', async (route) => {
     await route.fulfill({ json: { success: true, data: { csrfToken: 'test-token' } } })
@@ -43,6 +101,7 @@ test('login opens the protected dashboard', async ({ page }) => {
   await page.getByLabel('Password', { exact: true }).fill('StrongPass123!')
   await page.getByRole('button', { name: 'Masuk' }).click()
 
+  await expect(page).toHaveURL(/\/dashboard$/)
   await expect(page.getByRole('heading', { name: 'Dashboard', exact: true })).toBeVisible()
   const header = page.getByRole('banner')
   await expect(header.getByRole('link', { name: 'Pulse' })).toBeVisible()
