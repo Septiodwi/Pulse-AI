@@ -338,7 +338,7 @@ test('admin can browse and create a product profile', async ({ page }) => {
   await page.getByRole('link', { name: 'Tambah Produk' }).click()
 
   await page.getByLabel('Nama Produk').fill('FreshMint Body Wash')
-  const image = { name: 'product.png', mimeType: 'image/png', buffer: Buffer.from('image') }
+  const image = { name: 'product.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/a94AAAAASUVORK5CYII=', 'base64') }
   await page.getByLabel('Gambar Produk').setInputFiles(image)
   await page.getByLabel('Base Image Style').setInputFiles({ ...image, name: 'base.png' })
   await page.getByLabel('Deskripsi Produk').fill('Sabun mandi dengan aroma mint yang segar dan lembut.')

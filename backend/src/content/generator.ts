@@ -101,11 +101,44 @@ function imageUrlFromCompletion(result: unknown) {
   return new URL(match[0]).toString()
 }
 
-function imageDataUrl(contentType: string | null, bytes: Uint8Array) {
-  const format = contentType?.split(';', 1)[0]?.toLowerCase().replace('image/', '')
-  if (format !== 'png' && format !== 'jpeg' && format !== 'webp') throw new Error('Format gambar provider tidak didukung')
-  if (bytes.byteLength > 5_000_000) throw new Error('Ukuran gambar provider terlalu besar')
-  return imageResult.parse({ image: `data:image/${format};base64,${Buffer.from(bytes).toString('base64')}` }).image
+async function downloadImage(response: Response, slide: string) {
+  const maxBytes = 5_000_000
+  const oversized = new ApiError(502, `Gambar provider pada slide ${slide} melebihi 5 MB.`)
+  const reader = response.body?.getReader()
+  if (!reader) throw new ApiError(502, `Gambar provider pada slide ${slide} kosong.`)
+  const chunks: Uint8Array[] = []
+  let bytes = 0
+  try {
+    if (Number(response.headers.get('content-length')) > maxBytes) throw oversized
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      bytes += value.byteLength
+      if (bytes > maxBytes) throw oversized
+      chunks.push(value)
+    }
+  } catch (cause) {
+    await reader.cancel().catch(() => {})
+    throw cause
+  } finally {
+    reader.releaseLock()
+  }
+  const first = chunks[0]
+  const buffer = chunks.length === 1 && first
+    ? Buffer.from(first.buffer, first.byteOffset, first.byteLength)
+    : Buffer.concat(chunks, bytes)
+  const type = response.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase()
+  const format = type === 'image/png' || type === 'image/jpeg' || type === 'image/webp'
+    ? type.slice(6)
+    : !type || type === 'application/octet-stream' ? imageFormat(buffer) : undefined
+  if (!format || !bytes) throw new ApiError(502, `Format gambar provider pada slide ${slide} tidak didukung atau kosong.`)
+  return `data:image/${format};base64,${buffer.toString('base64')}`
+}
+
+function imageFormat(header: Buffer) {
+  if (header.subarray(0, 8).toString('hex') === '89504e470d0a1a0a') return 'png'
+  if (header.subarray(0, 3).toString('hex') === 'ffd8ff') return 'jpeg'
+  if (header.toString('ascii', 0, 4) === 'RIFF' && header.toString('ascii', 8, 12) === 'WEBP') return 'webp'
 }
 type Input = Omit<z.infer<typeof contentInput>, 'previous'>
 type Previous = NonNullable<z.infer<typeof contentInput>['previous']>
@@ -609,9 +642,15 @@ export class ContentGenerator {
         }
         if (!response.ok) throw new ApiError(502, `Arusly gagal membuat gambar pada slide ${index + 1}/${input.imageCount} (HTTP ${response.status}).`)
         const imageUrl = imageUrlFromCompletion(await response.json())
-        const imageResponse = await providerFetch(imageUrl, { redirect: 'error', signal: AbortSignal.timeout(30_000) })
+        const slide = `${index + 1}/${input.imageCount}`
+        const imageResponse = await providerFetch(imageUrl, { redirect: 'error', signal: AbortSignal.timeout(30_000) }).catch((cause) => {
+          if (cause instanceof Error && cause.message === 'Provider origin is not allowed') {
+            throw new ApiError(502, `Origin gambar slide ${slide} belum diizinkan. Periksa PROVIDER_ORIGINS di server.`)
+          }
+          throw cause
+        })
         if (!imageResponse.ok) throw new ApiError(502, `Arusly menghasilkan URL gambar yang tidak dapat diunduh (HTTP ${imageResponse.status}).`)
-        return imageDataUrl(imageResponse.headers.get('content-type'), new Uint8Array(await imageResponse.arrayBuffer()))
+        return downloadImage(imageResponse, slide)
       }
       const form = new FormData()
       form.set('model', imageModel)

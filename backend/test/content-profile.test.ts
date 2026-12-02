@@ -28,7 +28,9 @@ it.each([1, 3])('grounds a %i-slide post in the profile and reference images', a
     })))
   for (let index = 0; index < imageCount; index++) {
     fetcher.mockResolvedValueOnce(completion(`https://cdn.example/slide-${index}.png`))
-      .mockResolvedValueOnce(new Response(`image-${index}`, { headers: { 'content-type': 'image/png' } }))
+      .mockResolvedValueOnce(new Response(Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.from(String(index))]), {
+        headers: { 'content-type': index ? 'application/octet-stream' : 'image/png' },
+      }))
   }
   vi.stubGlobal('fetch', fetcher)
   try {

@@ -44,12 +44,32 @@ function onFile(event: Event, target: 'product' | 'base') {
   if (file) readImage(file, target)
 }
 
+async function optimizeReference(source: string) {
+  const image = new Image()
+  image.src = source
+  await image.decode()
+  const scale = Math.min(1, 1280 / Math.max(image.naturalWidth, image.naturalHeight))
+  if (scale === 1 && source.length <= 400_000) return source
+
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.max(1, Math.round(image.naturalWidth * scale))
+  canvas.height = Math.max(1, Math.round(image.naturalHeight * scale))
+  const context = canvas.getContext('2d')
+  if (!context) return source
+  context.drawImage(image, 0, 0, canvas.width, canvas.height)
+  const compressed = canvas.toDataURL('image/webp', 0.86)
+  return compressed.startsWith('data:image/webp;base64,') && compressed.length < source.length ? compressed : source
+}
+
 async function save() {
   if (!form.productImage || !form.baseImage) { error.value = 'Gambar produk dan base image wajib diisi'; return }
   saving.value = true; error.value = ''
   const body = { name: form.name, productImage: form.productImage, productImageName: form.productImageName, baseImage: form.baseImage, baseImageName: form.baseImageName, description: form.description, productType: form.productType, branding: form.branding, linkedAccounts: [...form.linkedAccounts] }
   try {
-    await api(editing.value ? `/products/${id.value}` : '/products', { method: editing.value ? 'PATCH' : 'POST', body: JSON.stringify(body) })
+    // ponytail: optimize on browser save; migrate stored references only if bulk conversion is needed.
+    const productImage = await optimizeReference(body.productImage)
+    const baseImage = await optimizeReference(body.baseImage)
+    await api(editing.value ? `/products/${id.value}` : '/products', { method: editing.value ? 'PATCH' : 'POST', body: JSON.stringify({ ...body, productImage, baseImage }) })
     await router.push('/products')
   } catch (cause) { error.value = cause instanceof Error ? cause.message : 'Gagal menyimpan produk' }
   finally { saving.value = false }
