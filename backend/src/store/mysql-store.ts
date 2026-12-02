@@ -204,6 +204,7 @@ export class MySqlStore implements AppStore {
           content_concept_prompt: string | null
           content_image_prompt: string | null
           llm_model: string
+          llm_image_model: string
           llm_api_key_encrypted: string | null
           agent_enabled: number
           agent_interval_value: number
@@ -221,7 +222,7 @@ export class MySqlStore implements AppStore {
         }
       >
     >(
-      `SELECT app_name, timezone, default_language, llm_enabled, llm_base_url, llm_model,
+      `SELECT app_name, timezone, default_language, llm_enabled, llm_base_url, llm_model, llm_image_model,
               content_concept_prompt, content_image_prompt, llm_api_key_encrypted, agent_enabled, agent_interval_value,
               agent_interval_unit, agent_active_days, agent_start_time, agent_end_time,
               tebar_enabled, tebar_base_url, tebar_profile, tebar_api_key_encrypted,
@@ -237,6 +238,7 @@ export class MySqlStore implements AppStore {
       llmEnabled: Boolean(row.llm_enabled),
       llmBaseUrl: row.llm_base_url,
       llmModel: row.llm_model,
+      llmImageModel: row.llm_image_model,
       contentConceptPrompt: row.content_concept_prompt,
       contentImagePrompt: row.content_image_prompt,
       llmApiKeyEncrypted: row.llm_api_key_encrypted,
@@ -260,7 +262,7 @@ export class MySqlStore implements AppStore {
     await this.pool.execute(
       `UPDATE app_settings
        SET app_name = ?, timezone = ?, default_language = ?, llm_enabled = ?,
-           content_concept_prompt = ?, content_image_prompt = ?, llm_base_url = ?, llm_model = ?, llm_api_key_encrypted = ?, agent_enabled = ?,
+           content_concept_prompt = ?, content_image_prompt = ?, llm_base_url = ?, llm_model = ?, llm_image_model = ?, llm_api_key_encrypted = ?, agent_enabled = ?,
            agent_interval_value = ?, agent_interval_unit = ?, agent_active_days = ?,
            agent_start_time = ?, agent_end_time = ?, tebar_enabled = ?, tebar_base_url = ?,
            tebar_profile = ?, tebar_api_key_encrypted = ?, apify_enabled = ?,
@@ -275,6 +277,7 @@ export class MySqlStore implements AppStore {
         settings.contentImagePrompt,
         settings.llmBaseUrl,
         settings.llmModel,
+        settings.llmImageModel,
         settings.llmApiKeyEncrypted,
         settings.agentEnabled,
         settings.agentIntervalValue,

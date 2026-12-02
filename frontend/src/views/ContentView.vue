@@ -44,6 +44,8 @@ const busy = ref(false)
 const generating = ref(false)
 const step = ref(1)
 const refineBrief = ref('')
+const appliedBrief = ref('')
+const hasUnappliedBrief = computed(() => (refineBrief.value.trim() || form.value.brief.trim()) !== appliedBrief.value)
 const error = ref('')
 const source = ref('')
 const status = ref('')
@@ -147,19 +149,21 @@ async function generate() {
   generating.value = true
   error.value = ''
   const body = formBody.value
+  const brief = step.value === 2 ? refineBrief.value.trim() || form.value.brief.trim() : form.value.brief.trim()
   try {
     const previous = step.value === 2 && result.value?.productId === form.value.productId ? result.value : undefined
     const payload = previous
-      ? JSON.stringify({ ...JSON.parse(body), brief: refineBrief.value.trim() || form.value.brief, previous: { title: previous.title, caption: previous.caption } })
+      ? JSON.stringify({ ...JSON.parse(body), brief, previous: { title: previous.title, caption: previous.caption } })
       : body
     const { content } = await api<{ content: Content }>('/content/generate', { method: 'POST', body: payload })
-    if (previous && (JSON.stringify(imagesOf(content)) === JSON.stringify(imagesOf(previous)) || content.caption === previous.caption)) {
-      error.value = 'Provider mengembalikan gambar atau caption yang sama. Coba Generate Ulang.'
+    if (previous && (JSON.stringify(imagesOf(content)) === JSON.stringify(imagesOf(previous)) && content.caption === previous.caption)) {
+      error.value = 'Provider mengembalikan gambar dan caption yang sama. Coba Generate Ulang.'
       return
     }
     slide.value = 0
     result.value = content
-    if (step.value === 1) refineBrief.value = form.value.brief
+    refineBrief.value = brief
+    appliedBrief.value = brief
     step.value = 2
   } catch (cause) { error.value = (cause as Error).message }
   finally { generating.value = false; busy.value = false }
@@ -275,7 +279,7 @@ async function copyCaption(caption: string) {
           <button class="primary" type="submit" :disabled="busy || !form.productId || !form.brief.trim()">{{ busy ? 'Memproses…' : 'Generate' }}</button>
         </footer>
         <div v-if="generating" class="pulse-loading" role="status">
-          <div class="loading-brand" aria-hidden="true">pu<b>ϟ</b>se</div>
+          <div class="loading-brand"><img src="/pulse-wordmark.png" alt="" /></div>
           <p>Membuat gambar dan caption…</p>
         </div>
       </form>
@@ -287,9 +291,10 @@ async function copyCaption(caption: string) {
             <textarea v-model="refineBrief" maxlength="2000" :disabled="busy" />
           </label>
           <button class="regenerate" type="submit" :disabled="busy"><DashboardIcon name="refresh" /> {{ generating ? 'Memproses…' : 'Regenerate AI' }}</button>
+          <p v-if="hasUnappliedBrief">Klik Regenerate AI untuk menerapkan perubahan brief.</p>
           <footer class="actions form-actions">
             <button type="button" :disabled="busy" @click="step = 1">Kembali</button>
-            <button type="button" class="primary" :disabled="busy" @click="step = 3">Lanjut ke Simpan</button>
+            <button type="button" class="primary" :disabled="busy || hasUnappliedBrief" @click="step = 3">Lanjut ke Simpan</button>
           </footer>
         </form>
         <section v-else class="panel">
@@ -300,14 +305,20 @@ async function copyCaption(caption: string) {
             <button type="button" class="primary" :disabled="busy" @click="transition(result, 'DRAFT')">Simpan Konten</button>
           </footer>
         </section>
-        <section class="panel preview" :aria-busy="generating">
+        <section class="panel preview">
           <h2><span class="section-icon"><DashboardIcon name="eye" /></span>Preview Konten</h2>
             <div class="result">
               <div>
-                <img :src="imagesOf(result)[slide]" :alt="`${result.title}, gambar ${slide + 1}`" />
+                <div class="preview-image">
+                  <img :src="imagesOf(result)[slide]" :alt="`${result.title}, gambar ${slide + 1}`" :aria-busy="generating" />
+                  <div v-if="generating" class="preview-loading" role="status">
+                    <div class="loading-brand"><img src="/pulse-wordmark.png" alt="" /></div>
+                    <span>Regenerate gambar…</span>
+                  </div>
+                </div>
                 <nav v-if="imagesOf(result).length > 1" class="slide-picker result-slides" aria-label="Pilih gambar hasil">
                   <button v-for="(image, index) in imagesOf(result)" :key="index" type="button"
-                          :aria-pressed="slide === index" @click="slide = index">
+                          :aria-pressed="slide === index" :disabled="generating" @click="slide = index">
                     <img :src="image" alt="" /><span>Slide {{ index + 1 }}</span>
                   </button>
                 </nav>
@@ -535,11 +546,14 @@ td { height: 76px; border-bottom: 1px solid #e6e8eb; color: #34445a; font-weight
 .steps .complete { background: #f2fcfc; }
 .steps .complete span { background: #087e89; color: white; border-color: transparent; }
 .pulse-loading{display:grid;min-height:220px;place-content:center;justify-items:center;text-align:center;color:var(--muted)}
-.loading-brand{display:flex;align-items:center;justify-content:center;width:108px;height:108px;border:1px solid #9bedf4;border-radius:50%;background:#e9fcff;color:#06879a;font-size:2rem;font-weight:900;letter-spacing:-.09em;animation:pulse-halo 1.8s ease-in-out infinite}
-.loading-brand b{animation:pulse-beat 1.8s ease-in-out infinite}
+.preview-image { position: relative; }
+.preview-loading { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 12px; border-radius: inherit; background: #0f172a99; color: white; font-weight: 700; }
+.preview-loading .loading-brand { width: clamp(44px, 7vw, 80px); height: auto; aspect-ratio: 1; }
+.loading-brand{display:flex;align-items:center;justify-content:center;width:108px;height:108px;border:1px solid #9bedf4;border-radius:50%;background:#e9fcff;animation:pulse-halo 1.8s ease-in-out infinite}
+.loading-brand img{width:76%;height:auto;animation:pulse-beat 1.8s ease-in-out infinite}
 @keyframes pulse-halo{0%,100%{box-shadow:0 0 0 3px #00b8d12e}65%{box-shadow:0 0 0 19px #00b8d100}}
 @keyframes pulse-beat{0%,100%{transform:scale(1)}30%{transform:scale(1.24)}55%{transform:scale(1.05)}}
-@media(prefers-reduced-motion:reduce){.loading-brand,.loading-brand b{animation:none}.steps::after,.steps li,.steps li span{transition:none}}
+@media(prefers-reduced-motion:reduce){.loading-brand,.loading-brand img{width:76%;height:auto;animation:none}.steps::after,.steps li,.steps li span{transition:none}}
 
 .columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gap); align-items: start; }
 h2 { font-size: clamp(19px, 1.5vw, 24px); margin: 0 0 clamp(20px, 2.25vw, 36px); }
@@ -568,7 +582,7 @@ label em { color: #c82838; font-style: normal; }
 .tweak > p { margin-bottom: var(--gap); }
 .regenerate { display: flex; align-items: center; justify-content: center; gap: 9px; width: 100%; min-height: var(--control); margin-top: var(--gap); color: var(--muted); background: #f6f8fa; font-size: 1rem; }
 .generator img { display: block; max-width: 100%; border-radius: 12px; }
-.result > div > img { width: 100%; }
+.preview-image > img { display: block; width: 100%; }
 .preview-caption { margin-top: var(--gap); }
 .preview-caption h3 { display: flex; justify-content: space-between; align-items: center; margin: 0 0 12px; color: var(--muted); font-size: clamp(15px, 1.125vw, 18px); }
 .preview-caption button { padding: 4px 0 4px 8px; border: 0; color: #087e89; font-size: .8em; }

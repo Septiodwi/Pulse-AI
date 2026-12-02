@@ -199,6 +199,7 @@ test('admin can configure content prompts and test all integrations', async ({ p
               enabled: true,
               baseUrl: 'https://llm.example/v1',
               model: 'gpt-test',
+              imageModel: 'recraft-v4.1-flash',
               apiKeyConfigured: true,
             },
             tebar: {
@@ -240,7 +241,7 @@ test('admin can configure content prompts and test all integrations', async ({ p
   await expect(page.getByLabel('Prompt konsep dan caption')).toHaveValue(defaults.concept)
   await expect(page.getByLabel('LLM Base URL')).toHaveValue('https://llm.example/v1')
   await page.getByLabel('LLM API key').fill('new-secret-key')
-  await expect(page.getByLabel('Model LLM')).toHaveValue('gpt-test')
+  await expect(page.getByLabel('Model teks', { exact: true })).toHaveValue('gpt-test')
   await page.getByRole('button', { name: 'Tes koneksi LLM' }).click()
   await expect(page.getByRole('status')).toContainText('Koneksi LLM berhasil')
 
@@ -286,7 +287,7 @@ test('failed connection test shows a red error popup', async ({ page }) => {
           settings: {
             appName: 'Pulse', timezone: 'Asia/Jakarta', defaultLanguage: 'id',
             agent: { enabled: true, intervalValue: 6, intervalUnit: 'hours', activeDays: [1, 2, 3, 4, 5], startTime: '08:00', endTime: '22:00' },
-            llm: { enabled: true, baseUrl: 'https://llm.example/v1', model: 'gpt-test', apiKeyConfigured: true },
+            llm: { enabled: true, baseUrl: 'https://llm.example/v1', model: 'gpt-test', imageModel: 'recraft-v4.1-flash', apiKeyConfigured: true },
             tebar: { enabled: true, baseUrl: 'https://api.tebar.app/v1', profile: '', apiKeyConfigured: true },
             apify: { enabled: true, baseUrl: 'https://api.apify.com/v2', apiTokenConfigured: true },
           },

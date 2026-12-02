@@ -12,7 +12,7 @@ const form = reactive({
   appName: 'Pulse Content Platform',
   timezone: 'Asia/Jakarta',
   defaultLanguage: 'id',
-  llm: { enabled: true, baseUrl: '', model: '', apiKey: '', apiKeyConfigured: false },
+  llm: { enabled: true, baseUrl: '', model: '', imageModel: '', apiKey: '', apiKeyConfigured: false },
   tebar: { enabled: false, baseUrl: 'https://api.tebar.app/v1', profile: '', apiKey: '', apiKeyConfigured: false },
   apify: { enabled: false, baseUrl: 'https://api.apify.com/v2', apiToken: '', apiTokenConfigured: false },
 })
@@ -60,7 +60,7 @@ async function save() {
         timezone: form.timezone,
         defaultLanguage: form.defaultLanguage,
         ...(prompts.value ? { contentPrompts: { concept: prompts.value.concept, image: prompts.value.image } } : {}),
-        llm: { enabled: form.llm.enabled, baseUrl: form.llm.baseUrl, model: form.llm.model, ...(form.llm.apiKey ? { apiKey: form.llm.apiKey } : {}) },
+        llm: { enabled: form.llm.enabled, baseUrl: form.llm.baseUrl, model: form.llm.model, ...(form.llm.imageModel ? { imageModel: form.llm.imageModel } : {}), ...(form.llm.apiKey ? { apiKey: form.llm.apiKey } : {}) },
         tebar: { enabled: form.tebar.enabled, baseUrl: form.tebar.baseUrl, profile: form.tebar.profile || null, ...(form.tebar.apiKey ? { apiKey: form.tebar.apiKey } : {}) },
         apify: { enabled: form.apify.enabled, baseUrl: form.apify.baseUrl, ...(form.apify.apiToken ? { apiToken: form.apify.apiToken } : {}) },
       }),
@@ -78,9 +78,10 @@ async function testConnection(integration: Integration) {
   testing[integration] = true
   try {
     if (integration === 'llm') {
-      const result = await api<{ connected: boolean; modelAvailable: boolean }>('/settings/llm/test', { method: 'POST', body: JSON.stringify({ baseUrl: form.llm.baseUrl, model: form.llm.model, ...(form.llm.apiKey ? { apiKey: form.llm.apiKey } : {}) }) })
+      const result = await api<{ connected: boolean; modelAvailable: boolean; imageModelAvailable?: boolean }>('/settings/llm/test', { method: 'POST', body: JSON.stringify({ baseUrl: form.llm.baseUrl, model: form.llm.model, ...(form.llm.imageModel ? { imageModel: form.llm.imageModel } : {}), ...(form.llm.apiKey ? { apiKey: form.llm.apiKey } : {}) }) })
       if (!result.modelAvailable) throw new Error('Koneksi berhasil, tetapi model LLM tidak ditemukan')
-      showToast('success', 'Koneksi LLM berhasil')
+      if (result.imageModelAvailable === false) throw new Error('Model gambar di Synchronize tidak ditemukan atau tidak didukung.')
+      showToast('success', result.imageModelAvailable ? 'Koneksi LLM berhasil. Model ditemukan di katalog. Akses generate gambar diperiksa saat digunakan.' : 'Koneksi LLM berhasil')
     } else if (integration === 'tebar') {
       await api('/settings/tebar/test', { method: 'POST', body: JSON.stringify({ baseUrl: form.tebar.baseUrl, profile: form.tebar.profile || null, ...(form.tebar.apiKey ? { apiKey: form.tebar.apiKey } : {}) }) })
       showToast('success', 'Koneksi Tebar berhasil')
@@ -142,7 +143,7 @@ async function testConnection(integration: Integration) {
     <section id="integrations" class="integrations-panel">
       <header class="integrations-heading"><span class="section-icon"><DashboardIcon name="network" /></span><div><h2>Integrasi API</h2><p>Kelola koneksi dengan layanan eksternal LLM, Tebar, dan Apify</p></div></header>
       <div class="integration-grid">
-        <article class="integration-card"><header><span class="provider-icon"><DashboardIcon name="target" /></span><div><h3>LLM <small>OpenAI-compatible</small></h3><p>Endpoint untuk generate konten</p></div><label class="mini-switch"><input aria-label="Aktifkan LLM" v-model="form.llm.enabled" type="checkbox" /><span class="switch"></span></label></header><div class="integration-fields"><label>LLM Base<input aria-label="LLM Base URL" v-model.trim="form.llm.baseUrl" type="url" placeholder="https://api.example.com/v1" required /></label><label>LLM API key<input v-model.trim="form.llm.apiKey" type="password" autocomplete="new-password" :placeholder="form.llm.apiKeyConfigured ? '••••••••' : 'Masukkan API key'" /></label><label>Model LLM<input v-model.trim="form.llm.model" placeholder="gpt-4.1-mini" required /></label></div><footer><code>GET /models</code><button type="button" aria-label="Tes koneksi LLM" :disabled="testing.llm" @click="testConnection('llm')"><DashboardIcon name="connection" /> {{ testing.llm ? 'Menguji…' : 'Tes Koneksi' }}</button></footer></article>
+        <article class="integration-card"><header><span class="provider-icon"><DashboardIcon name="target" /></span><div><h3>LLM <small>OpenAI-compatible</small></h3><p>Endpoint untuk generate konten</p></div><label class="mini-switch"><input aria-label="Aktifkan LLM" v-model="form.llm.enabled" type="checkbox" /><span class="switch"></span></label></header><div class="integration-fields"><label>LLM Base<input aria-label="LLM Base URL" v-model.trim="form.llm.baseUrl" type="url" placeholder="https://api.example.com/v1" required /></label><label>LLM API key<input v-model.trim="form.llm.apiKey" type="password" autocomplete="new-password" :placeholder="form.llm.apiKeyConfigured ? '••••••••' : 'Masukkan API key'" /></label><label>Model teks<input v-model.trim="form.llm.model" placeholder="gpt-4.1-mini" required /></label><label>Model gambar <small>(opsional)</small><input v-model.trim="form.llm.imageModel" placeholder="nano-banana-2-edit" /><small>Untuk Content Idea Generator, pilih Nano Banana atau model Arusly varian -edit yang memakai Img Produk dan Base Img Style.</small></label></div><footer><code>GET /models atau /api/pricing</code><button type="button" aria-label="Tes koneksi LLM" :disabled="testing.llm" @click="testConnection('llm')"><DashboardIcon name="connection" /> {{ testing.llm ? 'Menguji…' : 'Tes Koneksi' }}</button></footer></article>
         <article class="integration-card"><header><span class="provider-icon"><DashboardIcon name="external" /></span><div><h3>Tebar API</h3><p>Publikasi dan data social media</p></div><label class="mini-switch"><input aria-label="Aktifkan Tebar" v-model="form.tebar.enabled" type="checkbox" /><span class="switch"></span></label></header><div class="integration-fields"><label>Tebar Base<input aria-label="Tebar Base URL" v-model.trim="form.tebar.baseUrl" type="url" required /></label><label>Tebar API key<input v-model.trim="form.tebar.apiKey" type="password" autocomplete="new-password" :placeholder="form.tebar.apiKeyConfigured ? '••••••••' : 'tb_live_...'" /></label><label><span>Tebar Profile <small>(opsional)</small></span><input v-model.trim="form.tebar.profile" placeholder="Profile ID alternatif" /></label></div><footer><code>GET /me</code><button type="button" aria-label="Tes koneksi Tebar" :disabled="testing.tebar" @click="testConnection('tebar')"><DashboardIcon name="connection" /> {{ testing.tebar ? 'Menguji…' : 'Tes Koneksi' }}</button></footer></article>
         <article class="integration-card"><header><span class="provider-icon"><DashboardIcon name="bolt" /></span><div><h3>Apify API</h3><p>Data scraping dan monitoring</p></div><label class="mini-switch"><input aria-label="Aktifkan Apify" v-model="form.apify.enabled" type="checkbox" /><span class="switch"></span></label></header><div class="integration-fields"><label>Apify Base URL<input v-model.trim="form.apify.baseUrl" type="url" required /></label><label>Apify API token<input v-model.trim="form.apify.apiToken" type="password" autocomplete="new-password" :placeholder="form.apify.apiTokenConfigured ? '••••••••' : 'Masukkan API token'" /></label></div><footer><code>GET /users/me</code><button type="button" aria-label="Tes koneksi Apify" :disabled="testing.apify" @click="testConnection('apify')"><DashboardIcon name="connection" /> {{ testing.apify ? 'Menguji…' : 'Tes Koneksi' }}</button></footer></article>
         <div class="integration-illustration" aria-hidden="true">

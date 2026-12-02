@@ -118,6 +118,7 @@ const llmSettingsSchema = z.object({
   enabled: z.boolean().default(true),
   baseUrl: httpUrlSchema,
   model: z.string().trim().min(1).max(200),
+  imageModel: z.string().trim().min(1).max(200).optional(),
   apiKey: z.string().trim().min(1).max(4096).optional(),
 })
 
@@ -219,6 +220,7 @@ function toPublicSettings(settings: Awaited<ReturnType<AppStore['getSettings']>>
       enabled: settings.llmEnabled,
       baseUrl: settings.llmBaseUrl,
       model: settings.llmModel,
+      imageModel: settings.llmImageModel,
       apiKeyConfigured: Boolean(settings.llmApiKeyEncrypted),
     },
     agent: {
@@ -548,6 +550,7 @@ export function createApp({
         llmEnabled: input.llm?.enabled ?? current.llmEnabled,
         llmBaseUrl: input.llm?.baseUrl ?? current.llmBaseUrl,
         llmModel: input.llm?.model ?? current.llmModel,
+        llmImageModel: input.llm?.imageModel ?? current.llmImageModel,
         llmApiKeyEncrypted: input.llm?.apiKey
           ? encryptSecret(input.llm.apiKey, config.settingsEncryptionKey)
           : current.llmApiKeyEncrypted,
@@ -594,10 +597,10 @@ export function createApp({
           : null)
 
       try {
-        const result = await llmConnectionTest({ baseUrl, apiKey, model })
+        const result = await llmConnectionTest({ baseUrl, apiKey, model, ...(input.imageModel ? { imageModel: input.imageModel } : {}) })
         response.json({
           success: true,
-          data: { connected: true, modelAvailable: result.modelAvailable },
+          data: { connected: true, ...result },
         })
       } catch {
         throw new ApiError(502, 'Koneksi LLM gagal')

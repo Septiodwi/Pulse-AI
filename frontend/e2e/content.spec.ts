@@ -13,12 +13,14 @@ test('Content Idea Generator filters the list and saves a regenerated preview', 
   await page.route('**/api/auth/csrf', route => route.fulfill(response({ csrfToken: 'test' })))
   await page.route('**/api/products', route => route.fulfill(response({ products: [{ id: '1', name: 'FIX PRODUK' }] })))
   await page.route('**/api/content', route => route.fulfill(response({ items: [item] })))
-  await page.route('**/api/content/generate', route => {
+  const regeneration = Promise.withResolvers<void>()
+  await page.route('**/api/content/generate', async route => {
     const body = route.request().postDataJSON()
     const content = body.previous
-      ? { ...item, id: 'content-2', caption: body.brief, image: '/platforms/facebook.svg' }
+      ? { ...item, id: 'content-2', caption: body.brief }
       : item
-    return route.fulfill(response({ content }))
+    if (body.previous) await regeneration.promise
+    await route.fulfill(response({ content }))
   })
   await page.route('**/api/content/content-2/status', route => route.fulfill(response({})))
 
@@ -44,8 +46,18 @@ test('Content Idea Generator filters the list and saves a regenerated preview', 
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
 
   await page.getByLabel('Refine Brief').fill('Caption revisi')
+  await expect(page.getByRole('button', { name: 'Lanjut ke Simpan' })).toBeDisabled()
   await page.getByRole('button', { name: 'Regenerate AI' }).click()
+  const loading = page.getByRole('status').filter({ hasText: 'Regenerate gambar…' })
+  try {
+    await expect(loading).toBeVisible()
+    await expect(loading.locator('img')).toHaveAttribute('src', '/pulse-wordmark.png')
+    await expect(page.getByRole('img', { name: 'Konten Kahf, gambar 1' })).toBeVisible()
+  } finally {
+    regeneration.resolve()
+  }
   await expect(page.getByText('Caption revisi', { exact: true })).toBeVisible()
+  await expect(loading).toHaveCount(0)
   await page.getByRole('button', { name: 'Lanjut ke Simpan' }).click()
   const saved = page.waitForRequest(req => req.url().endsWith('/content/content-2/status'))
   await page.getByRole('button', { name: 'Simpan Konten' }).click()

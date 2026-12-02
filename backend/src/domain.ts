@@ -180,6 +180,7 @@ export interface AppSettings {
   llmEnabled: boolean
   llmBaseUrl: string
   llmModel: string
+  llmImageModel: string
   llmApiKeyEncrypted: string | null
   agentEnabled: boolean
   agentIntervalValue: number

@@ -338,6 +338,7 @@ describe('Pulse API', () => {
           baseUrl: 'https://llm.example/v1',
           apiKey: 'secret-test-key',
           model: 'gpt-test',
+          imageModel: 'recraft-v4.1-flash',
         },
       })
       .expect(200)
@@ -346,6 +347,7 @@ describe('Pulse API', () => {
       enabled: true,
       baseUrl: 'https://llm.example/v1',
       model: 'gpt-test',
+      imageModel: 'recraft-v4.1-flash',
       apiKeyConfigured: true,
     })
     expect(JSON.stringify(updated.body)).not.toContain('secret-test-key')

@@ -34,6 +34,7 @@ export class MemoryStore implements AppStore {
     llmEnabled: true,
     llmBaseUrl: '',
     llmModel: '',
+    llmImageModel: '',
     llmApiKeyEncrypted: null,
     agentEnabled: false,
     agentIntervalValue: 6,

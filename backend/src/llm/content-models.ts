@@ -1,3 +1,5 @@
+import { ApiError } from '../errors.js'
+import { supportsAruslyImageReferences, usesArusly } from './connection.js'
 import { providerFetch } from '../security/provider-fetch.js'
 import { z } from 'zod'
 
@@ -24,20 +26,22 @@ export async function resolveTextModel(baseUrl: string, model: string) {
   const available = (await loadCatalog(origin, 'text')).filter((item) =>
     item.output_modalities?.includes('text') && item.supported_endpoints?.includes('/v1/chat/completions'),
   )
-  // ponytail: provider defaults until Settings exposes separate model selectors.
-  const selected = available.find((item) => matches(model, item)) ?? available.find((item) => item.name === 'openai/gpt-5.4-nano')
+  const selected = available.find((item) => matches(model, item))
   if (!selected) throw new Error('Model teks tidak tersedia')
   return selected.name
 }
 
 export async function resolveImageModel(baseUrl: string, model: string, references = 2) {
+  if (usesArusly(baseUrl) && !supportsAruslyImageReferences(model)) {
+    throw new ApiError(422, 'Pilih Nano Banana atau model gambar Arusly varian -edit di Synchronize agar Img Produk dan Base Img Style dapat digunakan.')
+  }
   const { origin } = new URL(baseUrl)
   if (origin !== 'https://gen.pollinations.ai') return model
   const available = (await loadCatalog(origin, 'image')).filter((item) =>
     item.supported_endpoints?.includes('/v1/images/edits') && item.input_modalities?.includes('image') &&
     (item.max_reference_images ?? 0) >= references,
   )
-  const selected = available.find((item) => matches(model, item)) ?? available.find((item) => item.name === 'black-forest-labs/flux.2-klein-4b')
+  const selected = available.find((item) => matches(model, item))
   if (!selected) throw new Error('Model gambar tidak tersedia')
   return selected.name
 }

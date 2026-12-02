@@ -11,7 +11,7 @@ const settings = {
   appName: 'Pulse', timezone: 'Asia/Jakarta', defaultLanguage: 'id',
   contentPrompts: { concept: 'Konsep', image: 'Gambar', defaults: { concept: 'Konsep', image: 'Gambar' } },
   agent: { enabled: false, intervalValue: 1, intervalUnit: 'hours', activeDays: [1], startTime: '08:00', endTime: '20:00' },
-  llm: { enabled: false, baseUrl: '', model: '', apiKeyConfigured: false },
+  llm: { enabled: false, baseUrl: '', model: '', imageModel: '', apiKeyConfigured: false },
   tebar: { enabled: false, baseUrl: '', profile: null, apiKeyConfigured: false },
   apify: { enabled: false, baseUrl: '', apiTokenConfigured: false },
 }

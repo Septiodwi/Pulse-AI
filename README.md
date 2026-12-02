@@ -270,10 +270,12 @@ Buka [web lokal](http://localhost:5173). API tersedia di [localhost:3000](http:/
 ## Integrasi
 
 - **Apify** mengumpulkan sinyal untuk AI Content Intelligence.
-- **LLM OpenAI-compatible** menilai relevansi dan menghasilkan teks serta gambar. Provider perlu mendukung `POST /chat/completions` dan `POST /images/edits` dengan respons gambar base64. Tes koneksi model memakai `GET /models`.
+- **LLM OpenAI-compatible** menilai relevansi dan menghasilkan teks serta gambar. Untuk provider umum, gambar memakai `POST /images/edits` dengan respons base64. Arusly didukung untuk gambar lewat `POST /chat/completions`; model gambar edit menerima Img Produk dan Base Img Style sebagai referensi lalu mengembalikan URL yang diunduh Pulse menjadi data URL sebelum dikirim ke Tebar. Isi model teks dan model gambar secara terpisah. Tes koneksi Arusly memakai `GET /api/pricing`; provider lain memakai `GET /models`.
 - **Tebar** menyediakan akun sosial, publikasi, penjadwalan, dan status post.
 
 Konfigurasikan melalui Synchronize. Kredensial provider tersimpan terenkripsi di MySQL. Mutasi API memerlukan CSRF dan akses ditentukan oleh role atau izin modul.
+
+Untuk Arusly, gunakan Base URL `https://arusly.my.id/v1`, pilih model teks yang tersedia untuk konsep/caption (misalnya `deepseek-v4-flash`), lalu isi **Model gambar** dengan `nano-banana-2-edit`. Pada produksi, tambahkan `https://arusly.my.id` ke `PROVIDER_ORIGINS`.
 
 ## Verifikasi
 

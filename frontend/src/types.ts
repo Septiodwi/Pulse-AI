@@ -36,6 +36,7 @@ export interface AppSettings {
     enabled: boolean
     baseUrl: string
     model: string
+    imageModel: string
     apiKeyConfigured: boolean
   }
   tebar: {
