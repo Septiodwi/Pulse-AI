@@ -134,3 +134,31 @@ it('rejects a text-only image model before generating a Brand Profile post', asy
     vi.unstubAllGlobals()
   }
 })
+
+it.each([401, 422])('reports concept generation rejection HTTP %i', async (status) => {
+  const store = new MemoryStore()
+  const product = await store.createProduct({
+    name: 'Kopi Pulse', description: 'Kopi Toraja', productType: 'Minuman', branding: 'Hangat',
+    productImage: 'data:image/png;base64,YQ==', baseImage: 'data:image/png;base64,Yg==',
+    productImageName: 'product.png', baseImageName: 'style.png', linkedAccounts: [],
+  })
+  await store.updateSettings({
+    ...await store.getSettings(), llmEnabled: true, llmBaseUrl: 'https://arusly.my.id/v1',
+    llmModel: 'deepseek-v4-flash', llmImageModel: 'nano-banana-2-edit',
+  })
+  const fetcher = vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status }))
+  vi.stubGlobal('fetch', fetcher)
+  try {
+    const generator = new ContentGenerator({ execute: vi.fn() } as unknown as Pool, store, '')
+    await expect(generator.manual({
+      productId: product.id, brief: 'Kopi pagi', imageCount: 1, kind: 'Post Media Sosial', ratio: '1:1', style: 'Natural',
+    })).rejects.toMatchObject({ status: 502, message: expect.stringContaining(`HTTP ${status}`) })
+    expect(fetcher).toHaveBeenCalledTimes(status === 422 ? 2 : 1)
+    if (status === 422) {
+      expect(JSON.parse(String(fetcher.mock.calls[0]?.[1]?.body))).toHaveProperty('response_format')
+      expect(JSON.parse(String(fetcher.mock.calls[1]?.[1]?.body))).not.toHaveProperty('response_format')
+    }
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
